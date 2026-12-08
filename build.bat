@@ -9,11 +9,9 @@ if errorlevel 1 (
 )
 set "ARCANA_PROJECT_OPEN=1"
 
-if not exist "tools\build_journal.py" goto :missing_builder
-if not exist "tools\prepare_sims3_deps.py" goto :missing_builder
-if not exist "tools\dbpf.py" goto :missing_builder
-if not exist "tools\vampire_bitemark.py" goto :missing_builder
-if not exist "tools\check_game_api.py" goto :missing_builder
+for %%S in (Build Animations Localization UI Objects Resources Dependencies Packaging) do (
+    if not exist "build\scripts\Arcana - %%S.py" goto :missing_builder
+)
 
 where py >nul 2>&1
 if not errorlevel 1 (
@@ -32,13 +30,13 @@ set "ARCANA_PYTHON=python"
 :build
 echo.
 echo Building Arcana...
-%ARCANA_PYTHON% -B "tools\build_journal.py" %*
+%ARCANA_PYTHON% -B "build\scripts\Arcana - Build.py" %*
 set "ARCANA_BUILD_RESULT=%errorlevel%"
 goto :finish
 
 :missing_builder
 >&2 echo ERROR: A required build tool is missing from the project.
->&2 echo Extract the complete Arcana source ZIP, including the tools folder.
+>&2 echo Extract the complete Arcana source ZIP, including the build scripts.
 goto :finish
 
 :missing_python

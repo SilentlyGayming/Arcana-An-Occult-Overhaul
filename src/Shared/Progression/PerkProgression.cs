@@ -1,10 +1,10 @@
-using System;
-using Sims3.Gameplay.CAS;
-using Sims3.Gameplay.Skills;
-using Sims3.UI.Hud;
-
 namespace SupernaturalExpanded.Journal
 {
+    using global::System;
+    using global::Sims3.Gameplay.CAS;
+    using global::Sims3.Gameplay.Skills;
+    using global::Sims3.UI.Hud;
+
     internal struct RankState
     {
         internal readonly int Rank;
@@ -179,7 +179,8 @@ namespace SupernaturalExpanded.Journal
 
         internal static readonly PerkProgressSource Witch = new WitchPerkProgress();
         internal static readonly PerkProgressSource Genie = new GeniePerkProgress();
-        internal static readonly PerkProgressSource[] All = { Witch, Genie };
+        internal static readonly PerkProgressSource Fairy = new FairyPerkProgress();
+        internal static readonly PerkProgressSource[] All = { Witch, Genie, Fairy };
 
         private readonly SkillNames skillName;
         private readonly int[] rankStarts;
@@ -202,10 +203,12 @@ namespace SupernaturalExpanded.Journal
             {
                 case OccultTypes.Witch: return Witch;
                 case OccultTypes.Genie: return Genie;
+                case OccultTypes.Fairy: return Fairy;
                 default: return null;
             }
         }
 
+        private int displayedRevision=-1;
         internal PowerProgress Read(SimIdentity identity)
         {
             return Read(identity, null);
@@ -223,7 +226,7 @@ namespace SupernaturalExpanded.Journal
             float proficiency = ReadProficiency(skill);
             long[] ladder = GetRankThresholds(skill);
             RankState rank = PerkProgression.GetRankState(experience, ladder, 0);
-            if (previous != null && previous.Available && experience == previous.Experience && proficiency == previous.Proficiency
+            if (previous != null && displayedRevision==ledger.Revision && previous.Available && experience == previous.Experience && proficiency == previous.Proficiency
                 && rank.Rank <= (int)previous.Rank && rank.Reached <= previous.Milestones)
             {
                 return null;
@@ -234,6 +237,7 @@ namespace SupernaturalExpanded.Journal
             {
                 return PowerProgress.Unavailable;
             }
+            displayedRevision=ledger.Revision;
             return PowerProgress.From(identity.SimDescriptionId, experience,
                 PerkProgression.GetRankState(experience, ladder, record.Claimed), proficiency, record, Tree);
         }
@@ -320,5 +324,422 @@ namespace SupernaturalExpanded.Journal
     {
         internal GeniePerkProgress() : base(GenieMagicSkill.GenieGuid, PerkProgression.GenieRankStarts, GenieProgressStore.Ledger) { }
         internal override OccultTree Tree { get { return GenieTree.Tree; } }
+    }
+
+    internal sealed class FairyPerkProgress : PerkProgressSource
+    {
+        internal FairyPerkProgress() : base(SkillNames.FairyMagic, PerkProgression.GenieRankStarts, FairyProgressStore.Ledger) { }
+        internal override OccultTree Tree { get { return FairyTree.Tree; } }
+    }
+}
+
+namespace SupernaturalExpanded.Journal
+{
+    using global::System;
+    using global::System.Collections.Generic;
+    using global::Sims3.SimIFace;
+
+    internal sealed class PerkRecord
+    {
+        private const int Version = 1;
+        private const int HeaderSize = 5;
+
+        internal int Claimed;
+        internal int Earned;
+        internal int Available;
+        private readonly Dictionary<uint, int> tiers = new Dictionary<uint, int>();
+
+        // Set only by the UnlockAllPerks developer cheat and saved with the record: every specialization and
+        // mutually exclusive choice is held at once and perk-granted features ignore rank. Ordinary records never
+        // carry it, so legitimate play keeps every restriction.
+        internal const string UnrestrictedKey = "ArcanaCheat.AllPerks";
+
+        internal bool Unrestricted { get { return TierOf(UnrestrictedKey) > 0; } }
+
+        private static uint Hash(string key)
+        {
+            uint hash = 2166136261;
+            for (int i = 0; i < key.Length; i++)
+            {
+                hash ^= key[i];
+                hash *= 16777619;
+            }
+            return hash;
+        }
+
+        internal int TierOf(string perkKey)
+        {
+            int tier;
+            return tiers.TryGetValue(Hash(perkKey), out tier) ? tier : 0;
+        }
+
+        internal void SetTier(string perkKey, int tier)
+        {
+            tiers[Hash(perkKey)] = tier;
+        }
+
+        internal int RemoveTier(string perkKey)
+        {
+            int tier = TierOf(perkKey);
+            tiers.Remove(Hash(perkKey));
+            return tier;
+        }
+
+        internal List<int> Encode()
+        {
+            List<int> data = new List<int>(HeaderSize + 2 * tiers.Count);
+            data.Add(Version);
+            data.Add(Claimed);
+            data.Add(Earned);
+            data.Add(Available);
+            data.Add(tiers.Count);
+            foreach (KeyValuePair<uint, int> pair in tiers)
+            {
+                data.Add((int)pair.Key);
+                data.Add(pair.Value);
+            }
+            return data;
+        }
+
+        internal static PerkRecord Decode(List<int> data, out bool newer)
+        {
+            newer = false;
+            if (data == null || data.Count < HeaderSize || data[0] < 1)
+            {
+                return null;
+            }
+            if (data[0] > Version)
+            {
+                newer = true;
+                return null;
+            }
+
+            if (data[4] < 0 || data[4] > (data.Count - HeaderSize) / 2) return null;
+            PerkRecord record = new PerkRecord();
+            record.Claimed = data[1] & PerkProgression.AllMask;
+            record.Earned = PerkProgression.PointsIn(record.Claimed);
+            record.Available = Math.Max(0, Math.Min(data[3], record.Earned));
+            int count = data[4];
+            for (int i = 0; i < count && HeaderSize + 2 * i + 1 < data.Count; i++)
+            {
+                record.tiers[(uint)data[HeaderSize + 2 * i]] = Math.Max(0, data[HeaderSize + 2 * i + 1]);
+            }
+            return record;
+        }
+    }
+
+    internal delegate Dictionary<ulong, List<int>> RecordTable();
+    internal delegate bool RecordMigration(PerkRecord record);
+
+    internal sealed class PerkLedger
+    {
+        internal int Revision {get;private set;}
+        private readonly RecordTable table;
+        private readonly RecordMigration migrate;
+
+        internal PerkLedger(RecordTable table) : this(table, null)
+        {
+        }
+
+        internal PerkLedger(RecordTable table, RecordMigration migrate)
+        {
+            this.table = table;
+            this.migrate = migrate;
+        }
+
+        private PerkRecord Load(ulong simId, out bool newer)
+        {
+            newer = false;
+            List<int> data;
+            PerkRecord record = table().TryGetValue(simId, out data) ? PerkRecord.Decode(data, out newer) : null;
+            if (record != null && migrate != null && migrate(record)) Save(simId, record);
+            return record;
+        }
+
+        private void Save(ulong simId, PerkRecord record)
+        {
+            table()[simId] = record.Encode();
+            Revision++;
+        }
+
+        internal PerkRecord ReadCommitted(ulong simId)
+        {
+            bool newer;
+            return Load(simId, out newer);
+        }
+
+        internal PerkRecord ClaimMilestones(ulong simId, long xpMilli, long[] thresholds)
+        {
+            if (simId == 0UL)
+            {
+                return null;
+            }
+
+            bool newer;
+            PerkRecord record = Load(simId, out newer);
+            if (newer || (record == null && table().ContainsKey(simId)))
+            {
+                return null;
+            }
+
+            bool changed = false;
+            if (record == null)
+            {
+                record = new PerkRecord();
+            }
+            int reached = PerkProgression.Reached(xpMilli, thresholds);
+            for (int i = 0; i < reached; i++)
+            {
+                int bit = 1 << i;
+                if ((record.Claimed & bit) == 0)
+                {
+                    int award = PerkProgression.PointsFor(i);
+                    record.Claimed |= bit;
+                    record.Earned += award;
+                    record.Available += award;
+                    changed = true;
+                }
+            }
+            if (changed)
+            {
+                Save(simId, record);
+            }
+            return record;
+        }
+
+        internal PerkRecord Purchase(ulong simId, OccultTree tree, Dictionary<string, int> newTiers)
+        {
+            bool newer;
+            PerkRecord record = Load(simId, out newer);
+            if (record == null)
+            {
+                return null;
+            }
+
+            int cost = 0;
+            foreach (KeyValuePair<string, int> pair in newTiers)
+            {
+                Perk perk = tree.Find(pair.Key);
+                int owned = perk == null ? 0 : record.TierOf(perk.Key);
+                if (perk == null || perk.PreviewOnly || pair.Value <= owned || pair.Value > perk.Tiers)
+                {
+                    return null;
+                }
+                foreach (Perk rival in perk.Rivals)
+                {
+                    if (Holds(record, newTiers, rival)) return null;
+                }
+                if (perk.Requires != null && !Holds(record, newTiers, perk.Requires))
+                {
+                    return null;
+                }
+                if (!HoldsAny(record, newTiers, perk.RequiresAny)) return null;
+                for (int tier = owned; tier < pair.Value; tier++)
+                {
+                    cost += perk.Costs[tier];
+                }
+            }
+            if (cost > record.Available)
+            {
+                return null;
+            }
+
+            foreach (KeyValuePair<string, int> pair in newTiers)
+            {
+                record.SetTier(pair.Key, pair.Value);
+            }
+            record.Available -= cost;
+            Save(simId, record);
+            return record;
+        }
+
+        // Developer grant (UnlockAllPerks): every catalog perk of the tree at its top tier, ignoring points, rank,
+        // prerequisites and mutually exclusive specializations, and marks the record Unrestricted so the rules that
+        // normally keep one path active honour all of them. Repeating it changes nothing: tiers are set, not added,
+        // and points are untouched, so no bonus can stack. Returns the number of perks newly granted.
+        internal int GrantAll(ulong simId, OccultTree tree)
+        {
+            if (simId == 0UL || tree == null || tree.Ledger != this) return -1;
+            bool newer;
+            PerkRecord record = Load(simId, out newer);
+            if (newer || (record == null && table().ContainsKey(simId))) return -1;
+            if (record == null)
+            {
+                record = new PerkRecord();
+                // A brand-new record must be brought up to the current layout first; otherwise the next load would
+                // run the migration over the granted perks and refund/remove the current ones it shares keys with.
+                if (migrate != null) migrate(record);
+            }
+            int granted = 0;
+            foreach (Perk perk in tree.Perks)
+            {
+                if (record.TierOf(perk.Key) == 0) granted++;
+                if (record.TierOf(perk.Key) < perk.Tiers) record.SetTier(perk.Key, perk.Tiers);
+            }
+            record.SetTier(PerkRecord.UnrestrictedKey, 1);
+            Save(simId, record);
+            return granted;
+        }
+
+        // Remove only this tree's perks and developer bypass. Keep progression and
+        // migration markers, refunding the points actually earned by this Sim.
+        internal int RemoveAll(ulong simId, OccultTree tree)
+        {
+            if (simId == 0UL || tree == null || tree.Ledger != this) return -1;
+            bool newer;
+            PerkRecord record = Load(simId, out newer);
+            if (newer || (record == null && table().ContainsKey(simId))) return -1;
+            if (record == null) return 0;
+            int removed = 0;
+            foreach (Perk perk in tree.Perks)
+                if (record.RemoveTier(perk.Key) > 0) removed++;
+            record.RemoveTier(PerkRecord.UnrestrictedKey);
+            record.Available = record.Earned;
+            Save(simId, record);
+            return removed;
+        }
+
+        private static bool Holds(PerkRecord record, Dictionary<string, int> newTiers, Perk perk)
+        {
+            int together;
+            return perk != null && (record.TierOf(perk.Key) > 0 || (newTiers.TryGetValue(perk.Key, out together) && together > 0));
+        }
+
+        private static bool HoldsAny(PerkRecord record, Dictionary<string, int> newTiers, Perk[] options)
+        {
+            if (options == null || options.Length == 0) return true;
+            foreach (Perk option in options)
+                if (Holds(record, newTiers, option)) return true;
+            return false;
+        }
+    }
+
+    internal static class WitchProgressStore
+    {
+        [PersistableStatic]
+        internal static Dictionary<ulong, List<int>> sRecords = new Dictionary<ulong, List<int>>();
+
+        internal static readonly PerkLedger Ledger = new PerkLedger(Records);
+
+        private static Dictionary<ulong, List<int>> Records()
+        {
+            if (sRecords == null)
+            {
+                sRecords = new Dictionary<ulong, List<int>>();
+            }
+            return sRecords;
+        }
+    }
+
+    internal static class FairyProgressStore
+    {
+        [PersistableStatic]
+        internal static Dictionary<ulong, List<int>> sRecords = new Dictionary<ulong, List<int>>();
+
+        internal static readonly PerkLedger Ledger = new PerkLedger(Records);
+
+        private static Dictionary<ulong, List<int>> Records()
+        {
+            if (sRecords == null)
+            {
+                sRecords = new Dictionary<ulong, List<int>>();
+            }
+            return sRecords;
+        }
+    }
+
+    internal static class GenieProgressStore
+    {
+        [PersistableStatic]
+        internal static Dictionary<ulong, List<int>> sRecords = new Dictionary<ulong, List<int>>();
+
+        internal static readonly PerkLedger Ledger = new PerkLedger(Records, Migrate);
+
+        private const string Marker = "GenieTree15";
+
+        private static bool Migrate(PerkRecord record)
+        {
+            if (record.TierOf(Marker) > 0) return false;
+            int refund = Refund(record, "StolenSecrets", 3)
+                + Refund(record, "RawPower", 4)
+                + Refund(record, "HomeSweetLamp", 3)
+                + Refund(record, "BottledUp", 3)
+                + Refund(record, "CushionedFall", 2, 3, 4)
+                + Refund(record, "EvenKeel", 4)
+                + Refund(record, "Wellspring", 3, 4, 5)
+                + Refund(record, "HardLessons", 2, 3, 3)
+                + Refund(record, "SilverLining", 3, 3, 4)
+                + Refund(record, "FairExchange", 3, 3, 4)
+                + Refund(record, "Overdraw", 3, 3, 4)
+                + Refund(record, "TemperedMagic", 3, 3, 4)
+                + Refund(record, "Unshaken", 3)
+                + Refund(record, "ForbiddenLessons", 4)
+                + Refund(record, "BindingOath", 4)
+                + Refund(record, "Unleashed", 6)
+                + Refund(record, "GenieLaw", 6);
+            if (record.TierOf("Lampbound") == 0) refund += Refund(record, "SilkenCommand", 4);
+            if (record.TierOf("PocketPalace") == 0 && record.TierOf("SilkenCommand") == 0) refund += Refund(record, "HeartsDesire", 4);
+            record.SetTier(Marker, 1);
+            record.Available = Math.Min(record.Earned, record.Available + refund);
+            return true;
+        }
+
+        private static int Refund(PerkRecord record, string key, params int[] costs)
+        {
+            int bought = Math.Min(record.RemoveTier(key), costs.Length);
+            int refund = 0;
+            for (int tier = 0; tier < bought; tier++) refund += costs[tier];
+            return refund;
+        }
+
+        private static Dictionary<ulong, List<int>> Records()
+        {
+            if (sRecords == null)
+            {
+                sRecords = new Dictionary<ulong, List<int>>();
+            }
+            return sRecords;
+        }
+    }
+}
+
+namespace SupernaturalExpanded.Journal
+{
+    using global::System;
+    using global::System.Collections.Generic;
+    using global::System.Reflection;
+
+    // Only around a synchronous native Definition.Test. Preserve its target/safety
+    // checks while a marked developer Sim bypasses tunable magic-skill minimums.
+    // Never keep this scope across animation, routing or any yielding operation.
+    internal sealed class NativePerkTestScope : IDisposable
+    {
+        private readonly List<FieldInfo> fields=new List<FieldInfo>();
+        private readonly List<int> values=new List<int>();
+        internal NativePerkTestScope(bool enabled,Type definition)
+        {
+            if(!enabled || definition==null)return;
+            try
+            {
+                for(Type type=definition;type!=null;type=type.BaseType)
+                    for(Type owner=type;owner!=null;owner=owner.DeclaringType)
+                        foreach(FieldInfo field in owner.GetFields(BindingFlags.Static|BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.DeclaredOnly))
+                        {
+                            string name=field.Name;
+                            if(field.FieldType!=typeof(int) || field.IsInitOnly || field.IsLiteral || fields.Contains(field))continue;
+                            bool minimum=name.StartsWith("kMin",StringComparison.OrdinalIgnoreCase) && name.IndexOf("Level",StringComparison.OrdinalIgnoreCase)>=0;
+                            bool magic=name.IndexOf("Skill",StringComparison.OrdinalIgnoreCase)>=0 || name.IndexOf("Magic",StringComparison.OrdinalIgnoreCase)>=0 || name=="kMinLevelForBloom";
+                            if(!minimum || !magic)continue;
+                            int value=(int)field.GetValue(null);if(value<=0)continue;
+                            fields.Add(field);values.Add(value);field.SetValue(null,0);
+                        }
+            }
+            catch {Dispose();throw;}
+        }
+        public void Dispose()
+        {
+            for(int i=fields.Count-1;i>=0;i--)fields[i].SetValue(null,values[i]);
+            fields.Clear();values.Clear();
+        }
     }
 }

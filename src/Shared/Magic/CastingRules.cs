@@ -58,6 +58,7 @@ namespace SupernaturalExpanded.Journal
         internal float Ascendancy;
         internal float RisingTide;
         internal float Coven;
+        internal float Enchantment;
         internal float Limit;
         internal float Ceiling;
         internal float Total;
@@ -89,11 +90,11 @@ namespace SupernaturalExpanded.Journal
 
     internal struct SpellCostFactors
     {
-        internal float Apprentice, Lessons, HighWitch, Familiar, Hexweaver, OldWays, Eidetic, Innate, FinePrint, Path;
+        internal float Apprentice, Lessons, HighWitch, Familiar, Hexweaver, OldWays, Eidetic, Innate, FinePrint, Path, Deceiver;
 
         internal float Multiplier
         {
-            get { return Apprentice * Lessons * HighWitch * Familiar * Hexweaver * OldWays * Eidetic * Innate * FinePrint * Path; }
+            get { return Apprentice * Lessons * HighWitch * Familiar * Hexweaver * OldWays * Eidetic * Innate * FinePrint * Path * Deceiver; }
         }
     }
 
@@ -192,8 +193,9 @@ namespace SupernaturalExpanded.Journal
 
         internal float SpecialtyAccuracyBonus(MagicSpell spell)
         {
-            return OldWays && !Ascendancy && (spell.IsCurse || spell.IsRitual || spell.Tier == Legendary)
-                ? OldWaysAccuracyBonus : 0f;
+            float deceiver = Fairy.Deceiver && spell.IsCurse ? FairyRules.DeceiverCurseAccuracy : 0f;
+            return deceiver + (OldWays && (AllPerks || !Ascendancy) && (spell.IsCurse || spell.IsRitual || spell.Tier == Legendary)
+                ? OldWaysAccuracyBonus : 0f);
         }
 
         internal readonly Rank Rank;
@@ -212,6 +214,7 @@ namespace SupernaturalExpanded.Journal
         internal int Scapegoat;
         internal bool Unbound;
         internal bool Lampbound;
+        internal bool AllPerks;      // UnlockAllPerks record: exclusive perks all apply, perk features ignore rank
         internal int Wellspring;
         internal int Tide;
         internal bool AtHomeLamp;
@@ -229,6 +232,8 @@ namespace SupernaturalExpanded.Journal
         internal bool GenieLaw;
         internal bool Counterattack;
         internal bool LawOfTheLamp;
+        internal FairyRules Fairy;
+        internal float EnchantAccuracy, EnchantBacklash, EnchantRegeneration;
 
         internal CastingRules(Rank rank) : this()
         {
@@ -253,7 +258,7 @@ namespace SupernaturalExpanded.Journal
 
         internal float BaseCapacity { get { return Profile.Capacity(Rank.Novice); } }
         internal float RankCapacity { get { return Profile.Capacity(Rank); } }
-        internal float Capacity { get { return RankCapacity * (Ascendancy ? 1f + AscendancyCapacityBonus : 1f) * GenieCapacity; } }
+        internal float Capacity { get { return RankCapacity * (Ascendancy ? 1f + AscendancyCapacityBonus : 1f) * GenieCapacity * Fairy.CapacityFactor; } }
         internal float GenieCapacity
         {
             get
@@ -282,7 +287,7 @@ namespace SupernaturalExpanded.Journal
 
         internal PowerRecovery RegenerationFactors(bool asleep, bool witchingHour, bool fizzled)
         {
-            float rankBonus = Profile.RankRegeneration(Rank);
+            float rankBonus = Profile.RankRegeneration(Rank) * (1f + Math.Max(0f, EnchantRegeneration));
             float sleepBonus = asleep ? 1f + RestBonus(Rest) + NightsBonus(Nights) : 1f;
             float hourBonus = !asleep && witchingHour && WitchingHour ? 1f + WitchingHourRegen : 1f;
             return new PowerRecovery(rankBonus, sleepBonus, hourBonus, InCoven ? 1f + CovenRegen : 1f, fizzled ? 0.80f : 1f, GenieRegeneration);
@@ -342,7 +347,8 @@ namespace SupernaturalExpanded.Journal
             float curseOrRitual = SpecialtyAccuracyBonus(spell);
             float raw = result.Starting + result.RankBonus + tierBonus + result.Overreach + wand;
             raw += result.Mood + result.DarkArts + result.Needs + result.FinePrint;
-            raw += result.Ascendancy + curseOrRitual + result.RisingTide;
+            result.Enchantment = EnchantAccuracy;
+            raw += result.Ascendancy + curseOrRitual + result.RisingTide + result.Enchantment;
             float bounded = Math.Max(SpellAccuracy.Minimum, Math.Min(SpellAccuracy.Maximum, raw));
             float withCoven = InCoven && CovenEligible(spell) ? 100f - (100f - bounded) * (1f - CovenFailureReduction) : bounded;
             result.Coven = withCoven - bounded;
@@ -365,11 +371,12 @@ namespace SupernaturalExpanded.Journal
             factors.HighWitch = 1f - Profile.RankDiscount(Rank);
             factors.Familiar = Familiar ? 1f - FamiliarDiscount : 1f;
             factors.Hexweaver = Hexweaver && spell.IsCurse ? 1f - HexweaverDiscount : 1f;
-            factors.OldWays = OldWays && !Ascendancy && (spell.IsRitual || spell.Tier == Legendary) ? 1f - OldWaysDiscount : 1f;
+            factors.OldWays = OldWays && (AllPerks || !Ascendancy) && (spell.IsRitual || spell.Tier == Legendary) ? 1f - OldWaysDiscount : 1f;
             factors.Eidetic = spell.Tier < (int)Rank && Eidetic > 0 ? 1f - EideticDiscount(Eidetic) : 1f;
             factors.Innate = Unbound ? AncientSorceryCost : Profile.InnateSpellCost;
             factors.FinePrint = FinePrint ? FinePrintCost : 1f;
             factors.Path = Lampbound ? 1f + LampboundSpellCost : 1f;
+            factors.Deceiver = Fairy.Deceiver && spell.IsCurse ? 1f - FairyRules.DeceiverCurseDiscount : 1f;
             return factors;
         }
 
@@ -429,7 +436,7 @@ namespace SupernaturalExpanded.Journal
             if (!HasBacklash || float.IsNaN(accuracy)) return 0f;
             float success = Math.Max(0f, Math.Min(100f, accuracy));
             float chance = NaturalBacklash(spell, success) * (1f - BacklashCut) * (FortuneRain ? 1f - RainBacklashCut : 1f) * (Unleashed ? 1f + UnleashedBacklash : 1f);
-            return Math.Min(100f, Math.Max(Profile.BacklashFloor(spell.Tier), chance));
+            return Math.Min(100f, Math.Max(Profile.BacklashFloor(spell.Tier), chance * Math.Max(0f, 1f + EnchantBacklash)));
         }
 
         internal float NaturalBacklash(MagicSpell spell, float success)

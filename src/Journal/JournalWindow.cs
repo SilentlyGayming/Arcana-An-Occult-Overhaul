@@ -1,12 +1,12 @@
-using System;
-using System.Collections.Generic;
-using Sims3.Gameplay.Actors;
-using Sims3.SimIFace;
-using Sims3.UI.Hud;
-using Sims3.UI;
-
 namespace SupernaturalExpanded.Journal
 {
+    using global::System;
+    using global::System.Collections.Generic;
+    using global::Sims3.Gameplay.Actors;
+    using global::Sims3.SimIFace;
+    using global::Sims3.UI.Hud;
+    using global::Sims3.UI;
+
     internal delegate void JournalAction();
 
     internal sealed class JournalWindow : IDisposable
@@ -61,6 +61,9 @@ namespace SupernaturalExpanded.Journal
         private bool overviewReported;
         private Button keyboardButton;
         private JournalModal modal;
+        internal bool LiveReading;
+        internal event JournalAction ReadingClosed;
+        private void EndReading() { JournalAction closed=ReadingClosed;ReadingClosed=null;if(closed!=null)closed(); }
         private PerkPurchaseDialog perkConfirmation;
         private int page;
         private float scale = 1f;
@@ -82,6 +85,11 @@ namespace SupernaturalExpanded.Journal
         private PowerSelection ActiveSelection
         {
             get { return page == JournalPages.Perks && perkPage != null ? selection : null; }
+        }
+
+        private bool PerkPageShown
+        {
+            get { return page == JournalPages.Perks && perkPage != null && (selection != null || perkPage.LayoutOnly); }
         }
 
         internal int ReservedPerkPoints(ulong simDescriptionId)
@@ -113,8 +121,16 @@ namespace SupernaturalExpanded.Journal
             return TryGetCursor(out x, out y);
         }
 
-        internal void Open(SimIdentity selected)
+        internal void Open(SimIdentity selected) { Open(selected, JournalPages.Overview); }
+
+        internal void NavigateToGrimoire()
         {
+            if (IsOpen && !closing && !Covered) RequestPage(JournalPages.Grimoire);
+        }
+
+        internal void Open(SimIdentity selected, int initialPage)
+        {
+            page = initialPage == JournalPages.Grimoire ? JournalPages.Grimoire : JournalPages.Overview;
             layout = UIManager.LoadLayoutAndAddToWindow(NativeLayouts.Key(NativeLayouts.Journal), UICategory.Dialogs);
             root = NativeLayouts.Root<Dialog>(layout, NativeLayouts.Journal);
             root.Visible = false;
@@ -157,9 +173,9 @@ namespace SupernaturalExpanded.Journal
                 return new SimpleTextTooltip(active != null && active.PendingCount > 0 ? JournalText.Get("Arcana.Journal.Perks.Tooltip.Confirm") : JournalText.Get("Arcana.Common.Close"));
             };
             Bind(close, RequestClose);
-            foreach (PerkProgressSource source in PerkProgressSource.All)
+            foreach (OccultTree tree in JournalPages.Trees)
             {
-                PowerPage created = PowerPage.Create(this, source.Tree);
+                PowerPage created = PowerPage.Create(this, tree);
                 if (created != null)
                 {
                     perkPages.Add(created);
@@ -186,7 +202,8 @@ namespace SupernaturalExpanded.Journal
             watchingShutdown = true;
             root.TriggerDown += OnTrigger;
             Subscribe();
-            modal = new JournalModal(root);
+            // Live Grimoire reading pauses too: the Sim and book hold the reading pose until the journal closes.
+            modal = new JournalModal(root,true);
             modal.Begin();
             Focus();
         }
@@ -273,7 +290,7 @@ namespace SupernaturalExpanded.Journal
 
         private void LayoutActivePage()
         {
-            content.Visible = ActiveSelection == null;
+            content.Visible = !PerkPageShown;
             if (page == JournalPages.Overview && overviewPage != null)
             {
                 overviewPage.Layout();
@@ -556,13 +573,21 @@ namespace SupernaturalExpanded.Journal
                 selection.SimName = next.FirstName;
                 UsePerkPage(selection.Tree);
             }
+            else if (perkSource == null && JournalPages.IsAvailable(JournalPages.Perks, types))
+            {
+                OccultTree layoutTree = JournalPages.LayoutTree(OccultAssetData.Primary(types));
+                if (layoutTree != null)
+                {
+                    UsePerkPage(layoutTree);
+                }
+            }
 
             identity = next;
             if (changed && grimoirePage != null)
             {
                 grimoirePage.Reset();
+                SpellKnowledge.Populate(grimoirePage, identity);
             }
-            if (changed && grimoirePage != null) SpellKnowledge.Populate(grimoirePage, identity);
             RefreshHeader();
             simName.Caption = identity.Name;
             RefreshOccultRank();
@@ -876,13 +901,21 @@ namespace SupernaturalExpanded.Journal
             bool showDashboard = page == JournalPages.Overview;
             if (perkPage != null)
             {
-                perkPage.Show(ActiveSelection);
+                if (perkPage.LayoutOnly)
+                {
+                    perkPage.ShowLayout(page == JournalPages.Perks);
+                }
+                else
+                {
+                    perkPage.Show(ActiveSelection);
+                }
             }
             if (overviewPage != null)
             {
                 overviewPage.Show(showDashboard);
                 if (showDashboard)
                 {
+                    if (grimoirePage != null) SpellKnowledge.Populate(grimoirePage, identity);
                     RefreshOverview();
                 }
             }
@@ -1009,6 +1042,7 @@ namespace SupernaturalExpanded.Journal
 
         private void Dismiss()
         {
+            EndReading();
             try
             {
                 DismissPerkConfirmation();
@@ -1044,6 +1078,7 @@ namespace SupernaturalExpanded.Journal
 
         public void Dispose()
         {
+            EndReading();
             if (disposed)
             {
                 return;
@@ -1130,13 +1165,189 @@ namespace SupernaturalExpanded.Journal
         internal static readonly JournalPage[] All =
         {
             new JournalPage(OccultAssetData.SupportedTypes, JournalText.Get("Arcana.Journal.Tab.Overview"), ""),
-            new JournalPage(OccultTypes.Witch | OccultTypes.Genie, JournalText.Get("Arcana.Journal.Tab.Perks"), MissingLayout),
+            new JournalPage(OccultTypes.Witch | OccultTypes.Fairy | OccultTypes.Genie, JournalText.Get("Arcana.Journal.Tab.Perks"), MissingLayout),
             new JournalPage(OccultTypes.Witch | OccultTypes.Fairy | OccultTypes.Genie, JournalText.Get("Arcana.Journal.Tab.Grimoire"), "")
         };
+
+        internal static readonly OccultTree[] Trees = { WitchTree.Tree, GenieTree.Tree, FairyTree.Tree };
+
+        internal static OccultTree LayoutTree(OccultTypes primary)
+        {
+            return primary == OccultTypes.Fairy ? FairyTree.Tree : null;
+        }
 
         internal static bool IsAvailable(int page, OccultTypes flags)
         {
             return (flags & All[page].Occult) != OccultTypes.None;
+        }
+    }
+}
+
+namespace SupernaturalExpanded.Journal
+{
+    using global::System;
+    using global::Sims3.SimIFace;
+    using global::Sims3.UI;
+
+    internal sealed class JournalModal
+    {
+        private const string TriggerMap = "OKCancelDialog";
+        private const int WindowModalPriority = 18;
+
+        private readonly Dialog window;
+        private readonly bool pauseSimulation;
+        private WindowBase previousFocus;
+        private uint hook;
+        private bool dimmed;
+        private bool modal;
+        private bool paused;
+        private bool ended;
+
+        internal JournalModal(Dialog window) : this(window,true) { }
+        internal JournalModal(Dialog window,bool pauseSimulation)
+        { this.window=window; this.pauseSimulation=pauseSimulation; }
+
+        internal bool Covered
+        {
+            get
+            {
+                WindowBase top = UIManager.GetModalWindow();
+                return top != null && top != window;
+            }
+        }
+
+        internal void Begin()
+        {
+            UIManager.DarkenBackground(true);
+            dimmed = true;
+            window.Visible = true;
+            previousFocus = UIManager.GetFocus(InputContext.kICKeyboard);
+            UIManager.SetFocus(InputContext.kICKeyboard, window);
+            hook = window.AddModalTriggerHook(TriggerMap, TriggerActivationMode.kPermanent, WindowModalPriority);
+            modal = UIManager.BeginModal(window);
+            if (pauseSimulation) Pause();
+        }
+
+        internal void End()
+        {
+            if (ended)
+            {
+                return;
+            }
+            ended = true;
+
+            ResetException reset = null;
+            JournalAction[] steps = { RemoveHook, EndModal, Undim, Resume, RestoreFocus };
+            foreach (JournalAction step in steps)
+            {
+                try
+                {
+                    step();
+                }
+                catch (ResetException error)
+                {
+                    reset = error;
+                }
+                catch (Exception error)
+                {
+                    JournalBootstrap.Report("Ending the Supernatural Journal modal state", error);
+                }
+            }
+            if (reset != null)
+            {
+                throw reset;
+            }
+        }
+
+        private void RemoveHook()
+        {
+            if (hook != 0 && !window.Disposed)
+            {
+                window.RemoveTriggerHook(hook);
+            }
+            hook = 0;
+        }
+
+        private void EndModal()
+        {
+            if (modal)
+            {
+                modal = false;
+                if (!window.Disposed)
+                {
+                    UIManager.EndModal(window);
+                }
+            }
+        }
+
+        private void Undim()
+        {
+            if (dimmed)
+            {
+                dimmed = false;
+                UIManager.DarkenBackground(false, UIManager.GetModalWindow() == null);
+            }
+        }
+
+        private void Pause()
+        {
+            Sims3.UI.IResponder responder = Sims3.UI.Responder.Instance;
+            ISimClockSpeedModel clock = responder == null ? null : responder.ClockSpeedModel;
+            if (clock == null || clock.GameSpeedLocked)
+            {
+                return;
+            }
+            clock.LockGameSpeed(Sims3.SimIFace.Gameflow.GameSpeed.Pause);
+            paused = true;
+        }
+
+        private void Resume()
+        {
+            if (!paused)
+            {
+                return;
+            }
+            paused = false;
+            Sims3.UI.IResponder responder = Sims3.UI.Responder.Instance;
+            ISimClockSpeedModel clock = responder == null ? null : responder.ClockSpeedModel;
+            if (clock != null)
+            {
+                clock.UnlockGameSpeed();
+            }
+        }
+
+        private void RestoreFocus()
+        {
+            WindowBase focus = previousFocus;
+            previousFocus = null;
+            if (focus != null && !focus.Disposed)
+            {
+                UIManager.SetFocus(InputContext.kICKeyboard, focus);
+            }
+        }
+    }
+
+    internal static class JournalSounds
+    {
+        internal const string Staged = "ui_cart_add_to";
+        internal const string Close = "ui_hardwindow_close";
+        internal const string Purchase = "ui_lifetime_reward_buy";
+        internal const string Key = "ui_secondary_button";
+
+        internal static void Play(string sound)
+        {
+            try
+            {
+                Audio.StartSound(sound);
+            }
+            catch (ResetException)
+            {
+                throw;
+            }
+            catch (Exception error)
+            {
+                JournalBootstrap.ReportOnce("Playing the interface sound " + sound, error);
+            }
         }
     }
 }

@@ -11,6 +11,7 @@ namespace SupernaturalExpanded.Journal
 {
     internal sealed class OccultMeter : IDisposable
     {
+        private readonly FairyNeedsHud fairyNeeds = new FairyNeedsHud();
         private const string BarName = "mMagicMotiveBarWindow";
         private const string FillControlName = "mMagicMotiveSizeControlWin";
         private const string FillReferenceName = "mMagicMotiveSizeReferenceWin";
@@ -62,6 +63,7 @@ namespace SupernaturalExpanded.Journal
             try
             {
                 Connect();
+                fairyNeeds.Update(model);
                 Update();
             }
             catch (ResetException)
@@ -386,6 +388,7 @@ namespace SupernaturalExpanded.Journal
         public void Dispose()
         {
             disposed = true;
+            fairyNeeds.Dispose();
             Disconnect();
             try
             {
@@ -411,19 +414,20 @@ namespace SupernaturalExpanded.Journal
 
         internal static readonly OccultEnergy Vampire = new OccultEnergy(100f);
         internal static readonly OccultEnergy Werewolf = new OccultEnergy(100f);
-        internal static readonly OccultEnergy Genie = new OccultEnergy(100f, true);
+        internal static readonly OccultEnergy Genie = new OccultEnergy(100f, OccultTypes.Genie);
+        internal static readonly OccultEnergy Fairy = new OccultEnergy(100f, OccultTypes.Fairy);
         internal static readonly OccultEnergy Mermaid = new OccultEnergy(100f);
         internal static readonly OccultEnergy Ghost = new OccultEnergy(100f);
 
         private readonly float start;
-        private readonly bool genie;
+        private readonly OccultTypes caster;
 
-        private OccultEnergy(float start) : this(start, false) { }
+        private OccultEnergy(float start) : this(start, OccultTypes.None) { }
 
-        private OccultEnergy(float start, bool genie)
+        private OccultEnergy(float start, OccultTypes caster)
         {
             this.start = start;
-            this.genie = genie;
+            this.caster = caster;
         }
 
         internal static OccultEnergy For(OccultTypes type)
@@ -433,6 +437,7 @@ namespace SupernaturalExpanded.Journal
                 case OccultTypes.Vampire: return Vampire;
                 case OccultTypes.Werewolf: return Werewolf;
                 case OccultTypes.Genie: return Genie;
+                case OccultTypes.Fairy: return MagicLifecycle.CastingInstalled ? Fairy : null;
                 case OccultTypes.Mermaid: return Mermaid;
                 case OccultTypes.Ghost: return Ghost;
                 default: return null;
@@ -442,13 +447,13 @@ namespace SupernaturalExpanded.Journal
 
         internal float Get(ObjectGuid id)
         {
-            if (genie)
-            {
-                IScriptProxy proxy = Simulator.GetProxy(id);
-                Sim sim = proxy == null ? null : proxy.Target as Sim;
-                if (sim != null) return GeniePower.Get(sim.SimDescription) / GeniePower.CapacityOf(sim.SimDescription) * Max;
-            }
-            return start;
+            if (caster == OccultTypes.None) return start;
+            IScriptProxy proxy = Simulator.GetProxy(id);
+            Sim sim = proxy == null ? null : proxy.Target as Sim;
+            if (sim == null) return start;
+            if (caster == OccultTypes.Genie) return GeniePower.Get(sim.SimDescription) / GeniePower.CapacityOf(sim.SimDescription) * Max;
+            CastingRules rules = MagicCasters.ReadRules(sim);
+            return rules.Capacity <= 0f ? 0f : Math.Max(0f, Math.Min(1f, FairyPower.Get(sim, rules) / rules.Capacity)) * Max;
         }
 
     }

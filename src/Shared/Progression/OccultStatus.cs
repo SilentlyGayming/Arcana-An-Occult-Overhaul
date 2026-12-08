@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using Sims3.Gameplay.Actors;
 using Sims3.Gameplay.Autonomy;
-using Sims3.Gameplay.Skills;
+using Sims3.Gameplay.CAS;
 using Sims3.Gameplay;
 using Sims3.SimIFace;
 using Sims3.UI.Hud;
@@ -44,15 +44,13 @@ namespace SupernaturalExpanded.Journal
     internal sealed class StatusSource
     {
         internal readonly ObjectGuid Id;
-        internal readonly PowerSelection Selection;
         internal SimInfo Info;
         private Sim sim;
 
-        internal StatusSource(ObjectGuid id, SimInfo info, PowerSelection selection)
+        internal StatusSource(ObjectGuid id, SimInfo info)
         {
             Id = id;
             Info = info;
-            Selection = selection;
         }
 
         internal Sim LiveSim
@@ -77,9 +75,27 @@ namespace SupernaturalExpanded.Journal
             Type = type;
         }
 
-        internal uint Accent { get { return OccultAssetData.Accent(Type); } }
+        internal void ReadProgress(SimDescription sim, PowerSelection selection, StatusField field)
+        {
+            Rank? rank = selection != null && selection.Available ? ReadRank(sim, selection) : null;
+            field.Set(JournalText.Get("Arcana.Status.Label.MagicalProficiency"), RankCaption(rank),
+                rank.HasValue ? selection.Proficiency : 0f, null);
+        }
 
-        internal abstract void ReadProgress(StatusSource source, StatusField field);
+        internal static string RankCaption(Rank? rank)
+        {
+            if (!rank.HasValue || rank.Value < Rank.Novice || rank.Value > Rank.HighWitch)
+            {
+                return "NULL";
+            }
+            return JournalText.Format("Arcana.Status.RankValue", OverviewProviders.GetRomanNumeral((int)rank.Value + 1));
+        }
+
+        protected virtual Rank? ReadRank(SimDescription sim, PowerSelection selection)
+        {
+            return null;
+        }
+
         internal abstract void ReadPower(StatusSource source, StatusField field);
 
         private static readonly OccultStatusProvider[] Providers =
@@ -105,12 +121,10 @@ namespace SupernaturalExpanded.Journal
     {
         private const float HudMeterEmpty = -100f;
         private const float HudMeterScale = 0.005f;
-        private static readonly Dictionary<SkillNames, UIImage> skillIcons = new Dictionary<SkillNames, UIImage>();
         private static readonly Dictionary<ulong, UIImage> statusIcons = new Dictionary<ulong, UIImage>();
 
         internal static void ClearIcons()
         {
-            skillIcons.Clear();
             statusIcons.Clear();
         }
 
@@ -128,82 +142,6 @@ namespace SupernaturalExpanded.Journal
                 return null;
             }
             statusIcons[instance] = image;
-            return image;
-        }
-
-        internal static bool ReadSkill(StatusSource source, SkillNames name, string label, StatusField field)
-        {
-            Skill template = SkillManager.GetStaticSkill(name);
-            if (template == null || template.MaxSkillLevel <= 0)
-            {
-                return false;
-            }
-
-            Sim sim = source.LiveSim;
-            SkillManager skills = sim == null ? null : sim.SkillManager;
-            Skill skill = skills == null ? null : skills.GetElement(name);
-            if (skill == null)
-            {
-                if (sim == null)
-                {
-                    return false;
-                }
-                field.Set(label, JournalText.Format("Arcana.Status.Level", 0), 0f, SkillIcon(name, template));
-                return true;
-            }
-
-            int level = skill.SkillLevel;
-            int max = skill.MaxSkillLevel;
-            if (level < 0 || max <= 0)
-            {
-                return false;
-            }
-            if (level > max)
-            {
-                level = max;
-            }
-
-            int[] thresholds = skill.PointsForNextLevel;
-            float fraction = 1f;
-            if (level < max)
-            {
-                if (thresholds == null || level >= thresholds.Length ||
-                    (level > 0 && level - 1 >= thresholds.Length))
-                {
-                    return false;
-                }
-                float lower = level == 0 ? 0f : thresholds[level - 1];
-                float upper = thresholds[level];
-                if (upper <= lower || float.IsNaN(skill.SkillPoints) ||
-                    float.IsInfinity(skill.SkillPoints))
-                {
-                    return false;
-                }
-                fraction = (skill.SkillPoints - lower) / (upper - lower);
-            }
-            field.Set(label, JournalText.Format("Arcana.Status.Level", level), fraction, SkillIcon(name, skill));
-            return true;
-        }
-
-        private static UIImage SkillIcon(SkillNames name, Skill skill)
-        {
-            UIImage image;
-            if (skillIcons.TryGetValue(name, out image))
-            {
-                return image;
-            }
-
-            image = null;
-            ResourceKey key = skill.IconKey;
-            if (key.InstanceId != 0)
-            {
-                image = UIManager.LoadUIImage(key);
-                if (!NativeUi.HasImage(image))
-                {
-                    image = null;
-                }
-            }
-            skillIcons[name] = image;
             return image;
         }
 
@@ -256,14 +194,9 @@ namespace SupernaturalExpanded.Journal
     {
         internal WitchStatus() : base(OccultTypes.Witch) { }
 
-        internal override void ReadProgress(StatusSource source, StatusField field)
+        protected override Rank? ReadRank(SimDescription sim, PowerSelection selection)
         {
-            PowerSelection selection = source.Selection;
-            if (selection != null && selection.Available)
-            {
-                field.Set(JournalText.Get("Arcana.Status.Label.MagicalProficiency"), WitchTree.Tree.RankLabel((int)selection.Rank), selection.Proficiency,
-                    StatusReaders.StatusIcon(OccultAssetData.WitchSkillStatus));
-            }
+            return selection.Rank;
         }
 
         internal override void ReadPower(StatusSource source, StatusField field)
@@ -271,9 +204,9 @@ namespace SupernaturalExpanded.Journal
             if (StatusReaders.ReadMotive(source, CommodityKind.MagicFatigue, JournalText.Get("Arcana.Status.Label.MagicalPower"), field))
             {
                 Sim sim = source.LiveSim;
-                if (sim != null && WitchCastingLifecycle.CastingInstalled)
+                if (sim != null && MagicLifecycle.CastingInstalled)
                 {
-                    CastingRules rules = WitchCastingContext.ReadCapacityRules(sim);
+                    CastingRules rules = CastingContext.ReadCapacityRules(sim);
                     const CommodityKind kind = CommodityKind.MagicFatigue;
                     Motives motives = sim.Motives;
                     if (motives != null && motives.GetMotive(kind) != null)
@@ -284,11 +217,6 @@ namespace SupernaturalExpanded.Journal
                         (int)Math.Round(rules.Capacity));
                     field.Tip = CasterAttributes.PowerTooltip(field.Label, rules);
                 }
-                UIImage powerIcon = StatusReaders.StatusIcon(OccultAssetData.WitchPowerStatus);
-                if (powerIcon != null)
-                {
-                    field.Icon = powerIcon;
-                }
             }
         }
     }
@@ -297,29 +225,32 @@ namespace SupernaturalExpanded.Journal
     {
         internal FairyStatus() : base(OccultTypes.Fairy) { }
 
-        internal override void ReadProgress(StatusSource source, StatusField field)
+        protected override Rank? ReadRank(SimDescription sim, PowerSelection selection)
         {
-            StatusReaders.ReadSkill(source, SkillNames.FairyMagic, JournalText.Get("Arcana.Status.Label.FairyMagic"), field);
+            Rank rank;
+            return FairyRankReader.TryRead(sim, out rank) ? (Rank?)rank : null;
         }
 
         internal override void ReadPower(StatusSource source, StatusField field)
         {
             string label = JournalText.Get("Arcana.Status.Label.MagicalPower");
-            if (StatusReaders.ReadMotive(source, CommodityKind.AuraPower, label, field) && source.LiveSim != null && WitchCastingLifecycle.CastingInstalled)
+            Sim sim = source.LiveSim;
+            if (sim == null || !MagicLifecycle.CastingInstalled)
             {
-                field.Tip = CasterAttributes.PowerTooltip(label, MagicCasters.ReadRules(source.LiveSim));
+                StatusReaders.ReadMotive(source, CommodityKind.AuraPower, label, field);
+                return;
             }
+            CastingRules rules = MagicCasters.ReadRules(sim);
+            float power = FairyPower.Get(sim, rules);
+            field.Set(label, JournalText.Format("Arcana.Common.Ratio", (int)Math.Round(power), (int)Math.Round(rules.Capacity)),
+                rules.Capacity <= 0f ? 0f : Math.Max(0f, Math.Min(1f, power / rules.Capacity)), OccultMeter.MeterIcon(Type));
+            field.Tip = CasterAttributes.PowerTooltip(label, rules);
         }
     }
 
     internal sealed class WerewolfStatus : OccultStatusProvider
     {
         internal WerewolfStatus() : base(OccultTypes.Werewolf) { }
-
-        internal override void ReadProgress(StatusSource source, StatusField field)
-        {
-            StatusReaders.ReadSkill(source, SkillNames.Lycanthropy, JournalText.Get("Arcana.Status.Label.Lycanthropy"), field);
-        }
 
         internal override void ReadPower(StatusSource source, StatusField field)
         {
@@ -331,8 +262,6 @@ namespace SupernaturalExpanded.Journal
     {
         internal VampireStatus() : base(OccultTypes.Vampire) { }
 
-        internal override void ReadProgress(StatusSource source, StatusField field) { }
-
         internal override void ReadPower(StatusSource source, StatusField field)
         {
             StatusReaders.ReadEnergy(source, Type, JournalText.Get("Arcana.Status.Label.VampiricPower"), field);
@@ -343,21 +272,16 @@ namespace SupernaturalExpanded.Journal
     {
         internal GenieStatus() : base(OccultTypes.Genie) { }
 
-        internal override void ReadProgress(StatusSource source, StatusField field)
+        protected override Rank? ReadRank(SimDescription sim, PowerSelection selection)
         {
-            if (!StatusReaders.ReadSkill(source, GenieMagicSkill.GenieGuid, JournalText.Get("Arcana.Status.Label.GenieMagic"), field)) return;
-            Sim sim = source.LiveSim;
-            GenieMagicSkill skill = sim == null ? null : GeniePower.Read(sim.SimDescription, false);
-            if (skill == null) return;
-            Rank rank = CastingRules.RankForSkill(skill.SkillLevel);
-            field.Set(JournalText.Get("Arcana.Status.Label.MagicalProficiency"), GenieRanks.FullName(rank),
-                GenieRanks.Progress(skill.SkillLevel, field.Fraction), field.Icon);
+            Rank rank;
+            return GenieRanks.TryRead(sim, out rank) ? (Rank?)rank : null;
         }
 
         internal override void ReadPower(StatusSource source, StatusField field)
         {
             Sim sim = source.LiveSim;
-            if (sim == null || !WitchCastingLifecycle.CastingInstalled)
+            if (sim == null || !MagicLifecycle.CastingInstalled)
             {
                 StatusReaders.ReadEnergy(source, Type, JournalText.Get("Arcana.Status.Label.MagicalPower"), field);
                 return;
@@ -375,8 +299,6 @@ namespace SupernaturalExpanded.Journal
     {
         internal MermaidStatus() : base(OccultTypes.Mermaid) { }
 
-        internal override void ReadProgress(StatusSource source, StatusField field) { }
-
         internal override void ReadPower(StatusSource source, StatusField field)
         {
             StatusReaders.ReadEnergy(source, Type, JournalText.Get("Arcana.Status.Label.MermadicPower"), field);
@@ -386,8 +308,6 @@ namespace SupernaturalExpanded.Journal
     internal sealed class GhostStatus : OccultStatusProvider
     {
         internal GhostStatus() : base(OccultTypes.Ghost) { }
-
-        internal override void ReadProgress(StatusSource source, StatusField field) { }
 
         internal override void ReadPower(StatusSource source, StatusField field)
         {

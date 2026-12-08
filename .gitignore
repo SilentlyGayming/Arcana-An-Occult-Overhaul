@@ -3,7 +3,7 @@
 /references/
 
 # Build outputs
-/build/
+/build/output/
 *.dll
 *.package
 *.pdb

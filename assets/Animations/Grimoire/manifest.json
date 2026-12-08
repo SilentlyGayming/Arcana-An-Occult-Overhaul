@@ -1,0 +1,177 @@
+[
+  {
+    "type": 1797309683,
+    "group": 1879048192,
+    "instance": "64FF6727E20383CF",
+    "file": "a2o_arcanaGrimoire_examine_x.clip.bin",
+    "sha256": "1520861d51a90d4235fe7c721dac7edef45ff98fd3562547d9f193ba04a855a9"
+  },
+  {
+    "type": 1797309683,
+    "group": 1879048192,
+    "instance": "672BC8CE1344CF35",
+    "file": "a2o_arcanaGrimoire_examine_arcanaGrimoire.clip.bin",
+    "sha256": "25f71f2214fd14929415922c0e94cc2f6bcfa1bb95dc942e8edca97ecba9d075"
+  },
+  {
+    "type": 1797309683,
+    "group": 1879048192,
+    "instance": "1A9D3560AA16A9F8",
+    "file": "a2o_arcanaGrimoire_study_start_x.clip.bin",
+    "sha256": "1e6872c9bc9438ac6d3cac7dd48ff14ad03521edbeb5aeada4c606ed0bc68f22"
+  },
+  {
+    "type": 1797309683,
+    "group": 1879048192,
+    "instance": "3FBF8D9C62C71770",
+    "file": "a2o_arcanaGrimoire_study_start_arcanaGrimoire.clip.bin",
+    "sha256": "4f94e95986797c6ce684aa78d371a042778c887f86e8432caeb71b72feb2d3db"
+  },
+  {
+    "type": 1797309683,
+    "group": 1879048192,
+    "instance": "3B3B08F1C643E025",
+    "file": "a2o_arcanaGrimoire_study_loop01_x.clip.bin",
+    "sha256": "044aed73b93ab8193fccd927ec5388a878e80d156a55badd1fe96eb528e9165a"
+  },
+  {
+    "type": 1797309683,
+    "group": 1879048192,
+    "instance": "4ADE5EF7687BB8EB",
+    "file": "a2o_arcanaGrimoire_study_loop01_arcanaGrimoire.clip.bin",
+    "sha256": "c593bc649aa6499172ad4c4c7c04a7f455121f2bb3fe0831a1a40f03b077c673"
+  },
+  {
+    "type": 1797309683,
+    "group": 1879048192,
+    "instance": "68CE34D3E502D973",
+    "file": "a2o_arcanaGrimoire_study_loop01b_x.clip.bin",
+    "sha256": "9c49592e6dfd7b077eeb643d6e0086c2cf1f7fba336036bf1cbf43fa4ff4dca9"
+  },
+  {
+    "type": 1797309683,
+    "group": 1879048192,
+    "instance": "79A8C2864BBA6E79",
+    "file": "a2o_arcanaGrimoire_study_loop01b_arcanaGrimoire.clip.bin",
+    "sha256": "56f93ae152a55fdee9dfd3e435327ed9da820c872db9644fefc8b28bf085ab27"
+  },
+  {
+    "type": 1797309683,
+    "group": 1879048192,
+    "instance": "68D134D3E5050E9A",
+    "file": "a2o_arcanaGrimoire_study_loop01c_x.clip.bin",
+    "sha256": "ea4cea030af157ccc0a6372f2ece9accb8f059bdcc35bd9d9e2fa7b71ade1169"
+  },
+  {
+    "type": 1797309683,
+    "group": 1879048192,
+    "instance": "51C7B1EFB1BAE562",
+    "file": "a2o_arcanaGrimoire_study_loop01c_arcanaGrimoire.clip.bin",
+    "sha256": "2f9870b454997fe99434c7aa7f32e826b5be31c91c4bfeac5988da9414025fdb"
+  },
+  {
+    "type": 1797309683,
+    "group": 1879048192,
+    "instance": "3B45C8F1C64D7B5A",
+    "file": "a2o_arcanaGrimoire_study_loop02_x.clip.bin",
+    "sha256": "915aafd3aaf5f56e44bc049999f94f6776aae55709eedcf43ac9eef38c0b49de"
+  },
+  {
+    "type": 1797309683,
+    "group": 1879048192,
+    "instance": "19A7A3857D417322",
+    "file": "a2o_arcanaGrimoire_study_loop02_arcanaGrimoire.clip.bin",
+    "sha256": "9c0d930a9b6ada6c9e2a2c4df03715afe1603e79abbaa287948e4eb83c16083e"
+  },
+  {
+    "type": 1797309683,
+    "group": 1879048192,
+    "instance": "0556AFD3F5E46B32",
+    "file": "a2o_arcanaGrimoire_study_loop02b_x.clip.bin",
+    "sha256": "4795a79f1ee70de70c3285129bb31dc8b9eac8e75374733636fd3a045348c033"
+  },
+  {
+    "type": 1797309683,
+    "group": 1879048192,
+    "instance": "434F99323E50E92A",
+    "file": "a2o_arcanaGrimoire_study_loop02b_arcanaGrimoire.clip.bin",
+    "sha256": "516b819954779ed9adb5c18094f5806817337789f134d89be48dfdf1c1a4b33f"
+  },
+  {
+    "type": 1797309683,
+    "group": 1879048192,
+    "instance": "0553AFD3F5E2350B",
+    "file": "a2o_arcanaGrimoire_study_loop02c_x.clip.bin",
+    "sha256": "d0c5ae2a1e2d469d444adbc07508f101d5a0d88893241f376a6629c45b031c2a"
+  },
+  {
+    "type": 1797309683,
+    "group": 1879048192,
+    "instance": "28DF47B7A4DD7AE1",
+    "file": "a2o_arcanaGrimoire_study_loop02c_arcanaGrimoire.clip.bin",
+    "sha256": "5da834adcc77a08dd330fdafae6966dc4ae2fe7fc1bc81f65922642e6d8dc447"
+  },
+  {
+    "type": 1797309683,
+    "group": 1879048192,
+    "instance": "495649EE152E1A29",
+    "file": "a2o_arcanaGrimoire_study_return02a_x.clip.bin",
+    "sha256": "b6fe25ccdd8137644c0afb5f0099f1d67f373fbae796f333344d9f7f273f5264"
+  },
+  {
+    "type": 1797309683,
+    "group": 1879048192,
+    "instance": "1A06CE67650F090F",
+    "file": "a2o_arcanaGrimoire_study_return02a_arcanaGrimoire.clip.bin",
+    "sha256": "7279bcfd3bbedfc85295f04d1057ca6b39e0a10a3dd5be7b3621ec7fba30e164"
+  },
+  {
+    "type": 1797309683,
+    "group": 1879048192,
+    "instance": "496009EE1536026E",
+    "file": "a2o_arcanaGrimoire_study_return02b_x.clip.bin",
+    "sha256": "c11c8ebd13dca46246c4f08bb9c2999343075ef56645e90f75d86d0b67c7f0a9"
+  },
+  {
+    "type": 1797309683,
+    "group": 1879048192,
+    "instance": "0E5DBC2B7F3C15A6",
+    "file": "a2o_arcanaGrimoire_study_return02b_arcanaGrimoire.clip.bin",
+    "sha256": "e4450d2f40f911e623d1e28c993275e7509e36a054416550416fbf60317390f1"
+  },
+  {
+    "type": 1797309683,
+    "group": 1879048192,
+    "instance": "3306F5967B95F816",
+    "file": "a2o_arcanaGrimoire_study_stop_x.clip.bin",
+    "sha256": "58de2efa8f8cdbee85e684b9903ceeb8ab12410d5cce0a6b7a38fddea46adf2b"
+  },
+  {
+    "type": 1797309683,
+    "group": 1879048192,
+    "instance": "184C39716DC8AABE",
+    "file": "a2o_arcanaGrimoire_study_stop_arcanaGrimoire.clip.bin",
+    "sha256": "ddb5c7425fbb8e3e2d3e5b485c5ef35c09766c8776f58b15f24683e8eec95d40"
+  },
+  {
+    "type": 1797309683,
+    "group": 1879048192,
+    "instance": "6E8C7C323DAA6ED6",
+    "file": "a2o_arcanaGrimoire_study_read_x.clip.bin",
+    "sha256": "94323ff113e1b8cbcba9ca464bf1ab9168269fc3c979b9e1768fe66aadb9b9e9"
+  },
+  {
+    "type": 1797309683,
+    "group": 1879048192,
+    "instance": "499BCBB2A087177E",
+    "file": "a2o_arcanaGrimoire_study_read_arcanaGrimoire.clip.bin",
+    "sha256": "756728854485d508c42e30d44ae019785f74347585ab76c5280e4265a0c80b39"
+  },
+  {
+    "type": 47570707,
+    "group": 0,
+    "instance": "C3F643C7B1259022",
+    "file": "ArcanaGrandioseGrimoire.jazz.bin",
+    "sha256": "26c069305b8b84adebe0a141c43ef1f29789febcf29612da568fa639f7ca3a92"
+  }
+]

@@ -175,6 +175,11 @@ namespace SupernaturalExpanded.Journal
             {
                 return GenieRanks.FullName(genieRank);
             }
+            SupernaturalExpanded.Journal.Rank fairyRank;
+            if (primary == OccultTypes.Fairy && FairyRankReader.TryRead(identity.Description, out fairyRank))
+            {
+                return FairyRanks.FullName(fairyRank);
+            }
             if (primary == OccultTypes.Witch && witchProgress != null && witchProgress.Available)
             {
                 return WitchTree.Tree.RankLabel((int)witchProgress.Rank);

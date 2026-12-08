@@ -1,0 +1,72 @@
+[
+  {
+    "type": 47570707,
+    "group": 0,
+    "instance": "AB2DD65E6F744A8D",
+    "file": "ArcanaConjureFairyDust.jazz.bin",
+    "sha256": "04e51af44dd81436c563f3d33f7493c7de9fc3b4270c237b5d44108463687ed3"
+  },
+  {
+    "type": 1797309683,
+    "group": 1879048192,
+    "instance": "206995B1BF0CFF0C",
+    "file": "a2o_arcanaFairy_appearDust_x.clip.bin",
+    "sha256": "6dd2a2771650d4f91090ad43602115d1da608693a3364de1fee0c92939728f82"
+  },
+  {
+    "type": 1797309683,
+    "group": 1879048192,
+    "instance": "A36995B1BF0CFF0C",
+    "file": "c2o_arcanaFairy_appearDust_x.clip.bin",
+    "sha256": "6ccf6f1d46ff49529b59665534e9f587149c71bca6b5be295e060e360c972445"
+  },
+  {
+    "type": 47570707,
+    "group": 0,
+    "instance": "296E37C6CEC39D82",
+    "file": "ArcanaManifestSeed.jazz.bin",
+    "sha256": "01086af93d03f7de2293592d3477661ed6fe8445904ddeb4d09f7ebc0b96f395"
+  },
+  {
+    "type": 1797309683,
+    "group": 1879048192,
+    "instance": "2BAD31E2C49CDDED",
+    "file": "a_arcana_fairy_manifestSeed_x.clip.bin",
+    "sha256": "5b72d0b6429107c0380dacea5ea0c2ac6e20cd01ba13476b3188500fb9d1d7ec"
+  },
+  {
+    "type": 1797309683,
+    "group": 1879048192,
+    "instance": "52B5BEDC6E8EC9B2",
+    "file": "a_arcana_fairy_elfshot_cast_x.clip.bin",
+    "sha256": "e188209333f8351f0793b7e42fe057eee9876c95f20b1ed995fad495f1e36b78"
+  },
+  {
+    "type": 47570707,
+    "group": 0,
+    "instance": "856ED2FD92260E45",
+    "file": "ArcanaElfshot.jazz.bin",
+    "sha256": "1c6dd18c6349beed47dce1b6b20e20877cb5a57729f371567f20775cc9ce1903"
+  },
+  {
+    "type": 1797309683,
+    "group": 1879048192,
+    "instance": "2FE873F11B79DC94",
+    "file": "a_arcana_enchant_cast_x.clip.bin",
+    "sha256": "4b00cb15df234d9a488935a611a56f5eff09718b4cf61d1437d859e05450daac"
+  },
+  {
+    "type": 47570707,
+    "group": 0,
+    "instance": "D3789FED73A650A4",
+    "file": "ArcanaEnchantCast.jazz.bin",
+    "sha256": "e3567ec7d01f067bb60e36278a558a4a234a3b633bce098b31c366d0436c6032"
+  },
+  {
+    "type": 1797309683,
+    "group": 0,
+    "instance": "3792359A0D75E49B",
+    "file": "a_arcana_lookingLively_x.clip.bin",
+    "sha256": "7607d65015cc307bdc489a80e504fb59d3b8f6f0cdb681d4692cfef119ddedaf"
+  }
+]

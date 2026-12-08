@@ -16,6 +16,13 @@ namespace SupernaturalExpanded.Journal
         internal readonly float EnergyCost;
         internal readonly string Description;
         internal readonly bool? Available;
+        internal string ObjectType = String.Empty;
+        internal string Requirement = String.Empty;
+        internal GrimoireIngredient[] Ingredients = new GrimoireIngredient[0];
+        internal string Duration = String.Empty;
+        internal bool Permanent;
+        internal bool TierAvailable = true;
+        internal string CostCaption;
 
         internal GrimoireEntry(string id, string name, string tierName, int tierOrder, float energyCost)
             : this(id, name, tierName, tierOrder, energyCost, null)
@@ -42,8 +49,9 @@ namespace SupernaturalExpanded.Journal
 
     internal sealed class GrimoirePage
     {
-        internal const int CategoryCount = (int)SpellCategory.Ability + 1;
-        internal const int VisibleRows = 12;
+        internal const int CategoryCount = (int)SpellCategory.Enchantment + 1;
+        internal const int VisibleRows = 15;
+        private const int EnchantmentRows = 13;
         private const float IconSize = 26f;
         private const float IconGap = 8f;
         private const float HeaderHeight = 29f;
@@ -53,7 +61,6 @@ namespace SupernaturalExpanded.Journal
         private const float ScrollGap = 6f;
         private const float OutlineInset = 3f;
         private const float OutlineBottomExtra = 2f;
-        private const float ArrowGutter = 21f;
         private const float TabTop = WindowGeometry.ContentTop + 14f;
         private const float PaneTop = TabTop + 54f;
         private const float PaneHeight = HeaderHeight + VisibleRows * RowHeight + 3f;
@@ -61,28 +68,36 @@ namespace SupernaturalExpanded.Journal
         private const float BottomPad = 12f;
         private const float DescriptionHeight = WindowGeometry.ContentBottom - BottomPad - (PaneTop + PaneHeight + DescriptionGap);
         private const int MaxDescriptionLength = 240;
+        private const float DetailMetaGap = 16f;
         private const int WheelRows = 1;
+        // Display order is independent of the stable category IDs used by the data providers.
+        internal static readonly int[] CategoryOrder = {
+            (int)SpellCategory.Spell, (int)SpellCategory.Charm, (int)SpellCategory.Curse,
+            (int)SpellCategory.Ritual, (int)SpellCategory.Enchantment, (int)SpellCategory.Ability
+        };
         private static readonly string[] Categories = {
             JournalText.Get("Arcana.Journal.Grimoire.Category.Spells"), JournalText.Get("Arcana.Journal.Grimoire.Category.Charms"),
             JournalText.Get("Arcana.Journal.Grimoire.Category.Curses"), JournalText.Get("Arcana.Journal.Grimoire.Category.Rituals"),
-            JournalText.Get("Arcana.Journal.Grimoire.Category.Abilities")
+            JournalText.Get("Arcana.Journal.Grimoire.Category.Abilities"), JournalText.Get("Arcana.Journal.Grimoire.Category.Enchantments")
         };
         private static readonly string[] EmptyMessages = {
             JournalText.Get("Arcana.Journal.Grimoire.EmptyList.Spells"), JournalText.Get("Arcana.Journal.Grimoire.EmptyList.Charms"),
             JournalText.Get("Arcana.Journal.Grimoire.EmptyList.Curses"), JournalText.Get("Arcana.Journal.Grimoire.EmptyList.Rituals"),
-            JournalText.Get("Arcana.Journal.Grimoire.EmptyList.Abilities")
+            JournalText.Get("Arcana.Journal.Grimoire.EmptyList.Abilities"), JournalText.Get("Arcana.Journal.Grimoire.EmptyList.Enchantments")
         };
         private static readonly string[] SelectPrompts = {
             JournalText.Get("Arcana.Journal.Grimoire.Select.Spells"), JournalText.Get("Arcana.Journal.Grimoire.Select.Charms"),
             JournalText.Get("Arcana.Journal.Grimoire.Select.Curses"), JournalText.Get("Arcana.Journal.Grimoire.Select.Rituals"),
-            JournalText.Get("Arcana.Journal.Grimoire.Select.Abilities")
+            JournalText.Get("Arcana.Journal.Grimoire.Select.Abilities"), JournalText.Get("Arcana.Journal.Grimoire.Select.Enchantments")
         };
         private static readonly string[] EmptyPrompts = {
             JournalText.Get("Arcana.Journal.Grimoire.EmptyDetails.Spells"), JournalText.Get("Arcana.Journal.Grimoire.EmptyDetails.Charms"),
             JournalText.Get("Arcana.Journal.Grimoire.EmptyDetails.Curses"), JournalText.Get("Arcana.Journal.Grimoire.EmptyDetails.Rituals"),
-            JournalText.Get("Arcana.Journal.Grimoire.EmptyDetails.Abilities")
+            JournalText.Get("Arcana.Journal.Grimoire.EmptyDetails.Abilities"), JournalText.Get("Arcana.Journal.Grimoire.EmptyDetails.Enchantments")
         };
-        private static readonly float[] CaptionWidths = { 49f, 60f, 53f, 56f, 65f };
+        // English widths, used only when the localized caption cannot be measured.
+        private static readonly float[] CaptionWidths = { 49f, 60f, 53f, 56f, 65f, 105f };
+        private readonly float[] captionWidths = new float[CategoryCount];
         private static readonly Color ActiveTabColor = new Color(0xFFBBC6E2);
         private static readonly Color InactiveTabColor = new Color(0xFFA5C6E6);
         private static readonly Color TextColor = new Color(0xFF0B246E);
@@ -107,14 +122,25 @@ namespace SupernaturalExpanded.Journal
         private readonly Text descriptionCost;
         private readonly Text descriptionPrompt;
         private readonly Text descriptionText;
-        private readonly Button[] sortButtons = new Button[3];
-        private readonly Text[] headers = new Text[3];
-        private readonly Window[] sortArrows = new Window[3];
-        private readonly Window[] sortArrowsDown = new Window[3];
+        private readonly Button[] sortButtons = new Button[5];
+        private readonly Text[] headers = new Text[5];
+        private readonly Window[] sortArrows = new Window[5];
+        private readonly Window[] sortArrowsDown = new Window[5];
         private readonly Window[] rowBackgrounds = new Window[VisibleRows];
         private readonly Button[] rowButtons = new Button[VisibleRows];
         private readonly Text[] rowNames = new Text[VisibleRows];
         private readonly Text[] rowTiers = new Text[VisibleRows];
+        private readonly Text[][] rowIngredients = new Text[VisibleRows][];
+        private readonly Text[] inspectorIngredients = new Text[4];
+        private readonly Text descriptionDuration;
+        private readonly Text descriptionTierValue, descriptionCostValue, descriptionDurationValue;
+        private readonly Text ingredientHeading;
+        private UiAnimation ingredientRefresh;
+        private int lastIngredientRefresh;
+        private float ingredientColumnLeft, ingredientColumnWidth;
+        private float inspectorIngredientLeft, inspectorIngredientWidth, inspectorIngredientTop;
+        private float detailLeft, detailTop, detailWidth;
+        private readonly Text[] rowTypes = new Text[VisibleRows];
         private readonly Text[] rowCosts = new Text[VisibleRows];
         private readonly Window scrollTrack;
         private readonly Button scrollThumb;
@@ -130,6 +156,13 @@ namespace SupernaturalExpanded.Journal
         private int category;
         private TabFaces tabFaces;
         private bool visible;
+        private bool laidOut;
+        private bool Enchantments { get { return category == (int)SpellCategory.Enchantment; } }
+        private int PageRows { get { return RowsForCategory(category); } }
+        private static int RowsForCategory(int index)
+        {
+            return index == (int)SpellCategory.Enchantment ? EnchantmentRows : VisibleRows;
+        }
         private float scrollbarTop;
         private float scrollbarTravel;
         private float scrollbarThumbSize;
@@ -189,6 +222,9 @@ namespace SupernaturalExpanded.Journal
                     Categories[i], 0f, 0f, CaptionWidths[i], 39f);
                 captions[i].IgnoreMouse = true;
                 captions[i].TextColor = TextColor;
+                captions[i].AutoSize(false);
+                float measured = captions[i].Area.Width;
+                captionWidths[i] = measured > 1f ? (float)Math.Ceiling(measured) : CaptionWidths[i];
             }
 
             tableHeader = journal.Control<Window>(NativeLayouts.GrimoireTableHeader);
@@ -215,26 +251,48 @@ namespace SupernaturalExpanded.Journal
             descriptionText = journal.Label(NativeLayouts.GrimoireDescriptionText, "", 0, 0, 100, 56);
             descriptionText.IgnoreMouse = true;
             descriptionText.TextColor = TextColor;
+            ingredientHeading = journal.Label(NativeLayouts.GrimoireDescriptionIngredients,
+                JournalText.Get("Arcana.Journal.Grimoire.Details.Ingredients"), 0, 0, 100, 18);
+            descriptionDuration = journal.Label(NativeLayouts.GrimoireDescriptionDuration, "", 0, 0, 350, 22);
+            descriptionDuration.IgnoreMouse = true;
+            descriptionDuration.TextColor = MutedColor;
+            descriptionTierValue = journal.Label(NativeLayouts.GrimoireDescriptionTierValue, "", 0, 0, 100, 18);
+            descriptionCostValue = journal.Label(NativeLayouts.GrimoireDescriptionCostValue, "", 0, 0, 100, 18);
+            descriptionDurationValue = journal.Label(NativeLayouts.GrimoireDescriptionDurationValue, "", 0, 0, 100, 18);
+            descriptionTierValue.IgnoreMouse = descriptionCostValue.IgnoreMouse = descriptionDurationValue.IgnoreMouse = true;
+            ingredientHeading.IgnoreMouse = true;
+            ingredientHeading.TextColor = MutedColor;
+            for (int i = 0; i < 4; i++)
+            {
+                inspectorIngredients[i] = journal.Label(NativeLayouts.GrimoireFirstInspectorIngredient + (uint)i, "", 0, 0, 100, 18);
+                inspectorIngredients[i].IgnoreMouse = true;
+            }
             uint[] headerIds = { NativeLayouts.GrimoireListTitle,
-                NativeLayouts.GrimoireTierHeader, NativeLayouts.GrimoireCostHeader };
-            string[] titles = { JournalText.Get("Arcana.Journal.Grimoire.Column.Name"), JournalText.Get("Arcana.Journal.Grimoire.Column.Tier"), JournalText.Get("Arcana.Journal.Grimoire.Column.EnergyCost") };
-            for (int i = 0; i < 3; i++)
+                NativeLayouts.GrimoireTierHeader, NativeLayouts.GrimoireCostHeader, NativeLayouts.GrimoireTypeHeader, NativeLayouts.GrimoireIngredientsHeader };
+            string[] titles = { JournalText.Get("Arcana.Journal.Grimoire.Column.Name"), JournalText.Get("Arcana.Journal.Grimoire.Column.Tier"), JournalText.Get("Arcana.Journal.Grimoire.Column.EnergyCost"), JournalText.Get("Arcana.Journal.Grimoire.Column.Type"), JournalText.Get("Arcana.Journal.Grimoire.Column.Ingredients") };
+            for (int i = 0; i < 5; i++)
             {
                 int index = i;
                 headers[i] = journal.Label(headerIds[i], titles[i], 0, 0, 100, HeaderHeight);
                 headers[i].IgnoreMouse = true;
                 headers[i].TextColor = TextColor;
-                sortArrows[i] = journal.Control<Window>(NativeLayouts.GrimoireFirstSortArrow + (uint)i);
+                sortArrows[i] = journal.Control<Window>(i == 4 ? NativeLayouts.GrimoireIngredientsSortArrow : i == 3 ? NativeLayouts.GrimoireTypeSortArrow : NativeLayouts.GrimoireFirstSortArrow + (uint)i);
                 sortArrows[i].IgnoreMouse = true;
-                sortArrowsDown[i] = journal.Control<Window>(NativeLayouts.GrimoireFirstSortDescending + (uint)i);
+                sortArrowsDown[i] = journal.Control<Window>(i == 4 ? NativeLayouts.GrimoireIngredientsSortDescending : i == 3 ? NativeLayouts.GrimoireTypeSortDescending : NativeLayouts.GrimoireFirstSortDescending + (uint)i);
                 sortArrowsDown[i].IgnoreMouse = true;
-                sortButtons[i] = journal.Button(NativeLayouts.GrimoireFirstColumnButton + (uint)i,
+                sortButtons[i] = journal.Button(i == 4 ? NativeLayouts.GrimoireIngredientsButton : i == 3 ? NativeLayouts.GrimoireTypeButton : NativeLayouts.GrimoireFirstColumnButton + (uint)i,
                     "", 0, 0, 100, HeaderHeight, delegate { SortBy(index); });
             }
 
             for (int i = 0; i < VisibleRows; i++)
             {
                 int row = i;
+                rowIngredients[i] = new Text[4];
+                for (int ingredient = 0; ingredient < 4; ingredient++)
+                {
+                    rowIngredients[i][ingredient] = journal.Label(NativeLayouts.GrimoireFirstRowIngredient + (uint)(i * 4 + ingredient), "", 0, 0, 100, RowHeight);
+                    rowIngredients[i][ingredient].IgnoreMouse = true;
+                }
                 uint id = NativeLayouts.GrimoireFirstRow + (uint)(i * 5);
                 rowBackgrounds[i] = journal.Control<Window>(id);
                 rowBackgrounds[i].IgnoreMouse = true;
@@ -245,6 +303,9 @@ namespace SupernaturalExpanded.Journal
                     SetHover(row);
                     args.Handled = true;
                 };
+                rowTypes[i] = journal.Label(NativeLayouts.GrimoireFirstRowType + (uint)i, "", 0, 0, 100, RowHeight);
+                rowTypes[i].TextColor = TextColor;
+                rowTypes[i].IgnoreMouse = true;
                 rowNames[i] = journal.Label(id + 2, "", 0, 0, 100, RowHeight);
                 rowTiers[i] = journal.Label(id + 3, "", 0, 0, 100, RowHeight);
                 rowCosts[i] = journal.Label(id + 4, "", 0, 0, 100, RowHeight);
@@ -281,6 +342,16 @@ namespace SupernaturalExpanded.Journal
             scrollThumb.MouseUp += OnThumbUp;
             journal.RootWindow.MouseUp += OnThumbUp;
             journal.RootWindow.MouseMove += OnRootMove;
+            ingredientRefresh = new UiAnimation("Grimoire ingredient refresh", delegate(int elapsed)
+            {
+                if (!visible || !Enchantments) return false;
+                if (elapsed - lastIngredientRefresh >= 1000)
+                {
+                    lastIngredientRefresh = elapsed;
+                    RefreshAffordability();
+                }
+                return true;
+            }, delegate { });
             Select(0);
             Show(false);
         }
@@ -339,7 +410,7 @@ namespace SupernaturalExpanded.Journal
             {
                 GrimoireEntry a = current[i], b = incoming[i];
                 if (b == null || a.Id != b.Id || a.Name != b.Name || a.TierName != b.TierName || a.TierOrder != b.TierOrder
-                    || !SameCost(a.EnergyCost, b.EnergyCost) || a.Available != b.Available || a.Description != b.Description) return false;
+                    || !SameCost(a.EnergyCost, b.EnergyCost) || a.Available != b.Available || a.Description != b.Description || a.ObjectType != b.ObjectType || a.Requirement != b.Requirement || a.Duration != b.Duration || a.Permanent != b.Permanent || a.TierAvailable != b.TierAvailable || a.CostCaption != b.CostCaption || !SameIngredients(a.Ingredients, b.Ingredients)) return false;
             }
             return true;
         }
@@ -357,21 +428,24 @@ namespace SupernaturalExpanded.Journal
                 tabs[i].Invalidate();
             }
             if (tabFaces != null) tabFaces.Show(index);
+            if (laidOut) Layout();
             RefreshHeader();
             RefreshRows();
+            UpdateIngredientPolling();
         }
 
         private void SortBy(int column)
         {
-            if (!visible || column < 0 || column > 2) return;
+            if (!visible || column < 0 || column > 4 || (column >= 3 && !Enchantments)) return;
             if (sortColumn[category] == column) descending[category] = !descending[category];
             else { sortColumn[category] = column; descending[category] = false; }
             SortEntries(category);
             int selectedPosition = FindId(sorted[category], selectedIds[category]);
             scrollRow[category] = selectedPosition < 0 ? 0 :
-                Math.Min(selectedPosition, Math.Max(0, sorted[category].Count - VisibleRows));
+                Math.Min(selectedPosition, Math.Max(0, sorted[category].Count - PageRows));
             RefreshHeader();
             RefreshRows();
+            UpdateIngredientPolling();
         }
 
         private static int FindId(List<GrimoireEntry> list, string id)
@@ -401,20 +475,25 @@ namespace SupernaturalExpanded.Journal
             {
                 int comparison;
                 if (column == 1) comparison = a.TierOrder.CompareTo(b.TierOrder);
+                else if (column == 4) comparison = StringComparer.OrdinalIgnoreCase.Compare(IngredientText(a), IngredientText(b));
+                else if (column == 3) comparison = StringComparer.OrdinalIgnoreCase.Compare(a.ObjectType, b.ObjectType);
                 else if (column == 2) comparison = a.EnergyCost.CompareTo(b.EnergyCost);
                 else comparison = StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name);
                 if (reverse) comparison = -comparison;
                 return comparison != 0 ? comparison : order[a.Id].CompareTo(order[b.Id]);
             });
-            int maxScroll = Math.Max(0, result.Count - VisibleRows);
+            int maxScroll = Math.Max(0, result.Count - RowsForCategory(index));
             scrollRow[index] = Math.Max(0, Math.Min(maxScroll, scrollRow[index]));
         }
 
         private void RefreshHeader()
         {
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < 5; i++)
             {
-                bool active = visible && i == sortColumn[category];
+                bool show = visible && (i < 3 || Enchantments);
+                headers[i].Visible = show;
+                sortButtons[i].Visible = show;
+                bool active = show && i == sortColumn[category];
                 sortArrows[i].Visible = active && !descending[category];
                 sortArrowsDown[i].Visible = active && descending[category];
             }
@@ -423,8 +502,9 @@ namespace SupernaturalExpanded.Journal
         private void RefreshRows()
         {
             ReadAvailablePower();
+            RefreshIngredientReadings();
             List<GrimoireEntry> items = sorted[category];
-            int first = Math.Max(0, Math.Min(scrollRow[category], Math.Max(0, items.Count - VisibleRows)));
+            int first = Math.Max(0, Math.Min(scrollRow[category], Math.Max(0, items.Count - PageRows)));
             scrollRow[category] = first;
             bool hasEntries = items.Count > 0;
             emptyMessage.Caption = EmptyMessages[category];
@@ -433,16 +513,22 @@ namespace SupernaturalExpanded.Journal
             for (int i = 0; i < VisibleRows; i++)
             {
                 int index = first + i;
-                bool show = visible && index < items.Count;
+                bool show = visible && i < PageRows && index < items.Count;
                 rowBackgrounds[i].Visible = show;
                 rowButtons[i].Visible = show;
                 rowNames[i].Visible = show;
                 rowTiers[i].Visible = show;
                 rowCosts[i].Visible = show;
+                rowTypes[i].Visible = show && Enchantments;
+                PaintIngredients(rowIngredients[i], show ? items[index].Ingredients : null,
+                    ingredientColumnLeft, rowsTop + i * RowHeight, ingredientColumnWidth, RowHeight, show && Enchantments, true);
                 if (!show) continue;
                 GrimoireEntry entry = items[index];
                 rowNames[i].Caption = entry.Name;
+                rowTypes[i].Caption = entry.ObjectType;
+                rowButtons[i].TooltipText = Enchantments ? String.Empty : entry.Requirement;
                 rowTiers[i].Caption = entry.TierName;
+                rowTiers[i].TextColor = Enchantments ? (entry.TierAvailable ? AffordableColor : UnaffordableColor) : TextColor;
                 rowCosts[i].Caption = CostText(entry);
                 rowCosts[i].TextColor = ColorForCost(entry);
                 rowButtons[i].Selected = entry.Id == selectedIds[category];
@@ -456,7 +542,7 @@ namespace SupernaturalExpanded.Journal
         {
             List<GrimoireEntry> items = sorted[category];
             int index = scrollRow[category] + slot;
-            if (slot < 0 || slot >= VisibleRows || index >= items.Count) return;
+            if (slot < 0 || slot >= PageRows || index >= items.Count) return;
             uint fill = items[index].Id == selectedIds[category] ? SelectedRowFill
                 : slot == hoverRow ? HoverRowFill
                 : index % 2 == 0 ? EvenRowFill : OddRowFill;
@@ -476,16 +562,134 @@ namespace SupernaturalExpanded.Journal
             PaintRow(slot);
         }
 
+        private static bool SameIngredients(GrimoireIngredient[] a, GrimoireIngredient[] b)
+        {
+            if (a == null || b == null) return a == b;
+            if (a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++)
+                if (a[i].Id != b[i].Id || a[i].Name != b[i].Name || a[i].Owned != b[i].Owned) return false;
+            return true;
+        }
+
+        private static string IngredientText(GrimoireEntry entry)
+        {
+            List<string> names = new List<string>();
+            foreach (GrimoireIngredient ingredient in entry.Ingredients) names.Add(ingredient.Name);
+            return string.Join(", ", names.ToArray());
+        }
+
+        private void RefreshIngredientReadings()
+        {
+            if (!visible || !Enchantments) return;
+            IngredientInventory inventory = IngredientInventory.Read(journal.CurrentActor);
+            foreach (GrimoireEntry entry in entries[category])
+            {
+                string[] ids = new string[entry.Ingredients.Length];
+                for (int i = 0; i < ids.Length; i++) ids[i] = entry.Ingredients[i].Id;
+                entry.Ingredients = inventory.For(ids);
+            }
+        }
+
+        private void PaintIngredients(Text[] labels, GrimoireIngredient[] ingredients,
+            float left, float top, float width, float height, bool show, bool center)
+        {
+            float total = 0f;
+            int count = ingredients == null ? 0 : Math.Min(labels.Length, ingredients.Length);
+            float[] measured = new float[count];
+            for (int i = 0; i < labels.Length; i++)
+            {
+                labels[i].Visible = show && i < count;
+                if (!show || i >= count) continue;
+                labels[i].Caption = ingredients[i].Name + (i + 1 < count ? "," : "");
+                labels[i].TextColor = ingredients[i].Owned ? AffordableColor : UnaffordableColor;
+                journal.Place(labels[i], left, top, width, height);
+                // Native horizontal sizing respects the active font and UI scale.
+                labels[i].AutoSize(false);
+                measured[i] = labels[i].Area.Width / journal.LayoutScale + 2f;
+                if (!(measured[i] > 2f) || float.IsInfinity(measured[i]) || float.IsNaN(measured[i]))
+                    measured[i] = labels[i].Caption.Length * 6.5f + 2f;
+                if (i + 1 < count) measured[i] += 4f;
+                total += measured[i];
+            }
+            if (!show) return;
+            float fit = total > width ? width / total : 1f;
+            float x = left + (center ? Math.Max(0f, (width - total) / 2f) : 0f);
+            for (int i = 0; i < count; i++)
+            {
+                float cellWidth = measured[i] * fit;
+                journal.Place(labels[i], x, top, Math.Max(1f, cellWidth), height);
+                x += cellWidth;
+            }
+        }
+
+        private void UpdateIngredientPolling()
+        {
+            if (ingredientRefresh == null) return;
+            if (visible && Enchantments)
+            {
+                lastIngredientRefresh = 0;
+                ingredientRefresh.Start();
+            }
+            else ingredientRefresh.Stop();
+        }
+
+        private float PlaceDetailPair(Text heading, Text value, float left)
+        {
+            journal.Place(heading, left, detailTop, detailWidth, 18f);
+            heading.AutoSize(false);
+            float headingWidth = Math.Max(1f, heading.Area.Width / journal.LayoutScale) + 5f;
+            journal.Place(heading, left, detailTop, headingWidth, 18f);
+            journal.Place(value, left + headingWidth, detailTop, detailWidth, 18f);
+            value.AutoSize(false);
+            float valueWidth = Math.Max(1f, value.Area.Width / journal.LayoutScale) + 2f;
+            journal.Place(value, left + headingWidth, detailTop, valueWidth, 18f);
+            return left + headingWidth + valueWidth + DetailMetaGap;
+        }
+
+        private void LayoutDescriptionMeta(GrimoireEntry entry)
+        {
+            if (entry == null) return;
+            float left = detailLeft;
+            if (!String.IsNullOrEmpty(entry.TierName)) left = PlaceDetailPair(descriptionMeta, descriptionTierValue, left);
+            left = PlaceDetailPair(descriptionCost, descriptionCostValue, left);
+            if (!String.IsNullOrEmpty(entry.Duration)) left = PlaceDetailPair(descriptionDuration, descriptionDurationValue, left);
+            if (Enchantments)
+            {
+                journal.Place(ingredientHeading, left, detailTop, detailWidth, 18f);
+                ingredientHeading.AutoSize(false);
+                float headingWidth = Math.Max(1f, ingredientHeading.Area.Width / journal.LayoutScale) + 5f;
+                journal.Place(ingredientHeading, left, detailTop, headingWidth, 18f);
+                inspectorIngredientLeft = left + headingWidth;
+                inspectorIngredientTop = detailTop;
+                inspectorIngredientWidth = Math.Max(1f, detailLeft + detailWidth - inspectorIngredientLeft);
+            }
+        }
+
         private void RefreshDescription()
         {
             int position = visible ? FindId(sorted[category], selectedIds[category]) : -1;
             GrimoireEntry entry = position < 0 ? null : sorted[category][position];
             descriptionName.Caption = entry == null ? String.Empty : entry.Name;
-            descriptionMeta.Caption = entry == null || String.IsNullOrEmpty(entry.TierName) ? String.Empty
-                : JournalText.Format("Arcana.Journal.Grimoire.Details.Tier", entry.TierName);
-            descriptionCost.Caption = entry == null ? String.Empty : JournalText.Format("Arcana.Journal.Grimoire.Details.Cost", CostText(entry));
-            descriptionCost.TextColor = entry == null ? MutedColor : ColorForCost(entry);
-            descriptionText.Caption = entry == null ? String.Empty : ShortenDescription(entry.Description);
+            descriptionMeta.Caption = JournalText.Get("Arcana.Journal.Grimoire.Details.TierLabel");
+            descriptionTierValue.Caption = entry == null ? String.Empty : entry.TierName;
+            descriptionTierValue.TextColor = entry == null || !Enchantments ? MutedColor : entry.TierAvailable ? AffordableColor : UnaffordableColor;
+            descriptionCost.Caption = JournalText.Get("Arcana.Journal.Grimoire.Details.CostLabel");
+            descriptionCostValue.Caption = entry == null ? String.Empty : CostText(entry);
+            descriptionCostValue.TextColor = entry == null ? MutedColor : ColorForCost(entry);
+            descriptionText.Caption = entry == null ? String.Empty
+                : Enchantments || category == (int)SpellCategory.Ability ? entry.Description : ShortenDescription(entry.Description);
+            descriptionText.TooltipText = entry == null || Enchantments ? String.Empty : entry.Requirement;
+            ingredientHeading.Visible = visible && Enchantments && entry != null;
+            descriptionDuration.Caption = JournalText.Get("Arcana.Journal.Grimoire.Details.DurationLabel");
+            descriptionDuration.Visible = visible && entry != null && !String.IsNullOrEmpty(entry.Duration);
+            descriptionDurationValue.Caption = entry == null ? String.Empty : entry.Duration;
+            descriptionDurationValue.TextColor = AffordableColor;
+            descriptionDurationValue.Visible = descriptionDuration.Visible;
+            descriptionCostValue.Visible = visible && entry != null;
+            descriptionTierValue.Visible = visible && entry != null && !String.IsNullOrEmpty(entry.TierName);
+            LayoutDescriptionMeta(entry);
+            PaintIngredients(inspectorIngredients, entry == null ? null : entry.Ingredients,
+                inspectorIngredientLeft, inspectorIngredientTop, inspectorIngredientWidth, 18f, visible && Enchantments && entry != null, false);
             bool hint = visible && entry == null;
             descriptionPrompt.Caption = sorted[category].Count == 0 ? EmptyPrompts[category] : SelectPrompts[category];
             descriptionPrompt.Visible = hint;
@@ -499,12 +703,15 @@ namespace SupernaturalExpanded.Journal
         {
             if (!visible) return;
             ReadAvailablePower();
+            RefreshIngredientReadings();
             List<GrimoireEntry> items = sorted[category];
             for (int i = 0; i < VisibleRows; i++)
             {
                 int index = scrollRow[category] + i;
                 if (index >= items.Count) break;
                 rowCosts[i].TextColor = ColorForCost(items[index]);
+                PaintIngredients(rowIngredients[i], items[index].Ingredients, ingredientColumnLeft,
+                    rowsTop + i * RowHeight, ingredientColumnWidth, RowHeight, i < PageRows && Enchantments, true);
             }
             RefreshDescription();
         }
@@ -527,6 +734,7 @@ namespace SupernaturalExpanded.Journal
 
         private static string CostText(GrimoireEntry entry)
         {
+            if (!String.IsNullOrEmpty(entry.CostCaption)) return entry.CostCaption;
             return float.IsNaN(entry.EnergyCost) ? JournalText.Get("Arcana.Common.UnavailableValue")
                 : entry.EnergyCost.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
         }
@@ -565,7 +773,7 @@ namespace SupernaturalExpanded.Journal
 
         private void ScrollBy(int delta)
         {
-            int maxScroll = Math.Max(0, sorted[category].Count - VisibleRows);
+            int maxScroll = Math.Max(0, sorted[category].Count - PageRows);
             scrollRow[category] = Math.Max(0, Math.Min(maxScroll, scrollRow[category] + delta));
             RefreshRows();
         }
@@ -587,8 +795,8 @@ namespace SupernaturalExpanded.Journal
                 EndDrag();
                 return;
             }
-            float trackHeight = VisibleRows * RowHeight - 2f * ScrollArrowHeight;
-            scrollbarThumbSize = Math.Max(24f, trackHeight * VisibleRows / (float)sorted[category].Count);
+            float trackHeight = PageRows * RowHeight - 2f * ScrollArrowHeight;
+            scrollbarThumbSize = Math.Max(24f, trackHeight * PageRows / (float)sorted[category].Count);
             scrollbarTravel = Math.Max(1f, trackHeight - scrollbarThumbSize);
             journal.Place(scrollThumb, scrollbarLeft, GetThumbTop(max), ScrollWidth, scrollbarThumbSize);
         }
@@ -615,7 +823,7 @@ namespace SupernaturalExpanded.Journal
         {
             float y;
             if (!visible || dragging || GetMaxScroll() == 0 || !journal.TryGetCursorY(out y)) return;
-            ScrollBy(y < GetThumbTop(GetMaxScroll()) ? -VisibleRows : VisibleRows);
+            ScrollBy(y < GetThumbTop(GetMaxScroll()) ? -PageRows : PageRows);
             args.Handled = true;
         }
 
@@ -656,11 +864,12 @@ namespace SupernaturalExpanded.Journal
         internal void Release()
         {
             EndDrag();
+            if (ingredientRefresh != null) ingredientRefresh.Stop();
         }
 
         private int GetMaxScroll()
         {
-            return Math.Max(0, sorted[category].Count - VisibleRows);
+            return Math.Max(0, sorted[category].Count - PageRows);
         }
 
         private float GetThumbTop(int max)
@@ -688,51 +897,63 @@ namespace SupernaturalExpanded.Journal
             descriptionMeta.Visible = false;
             descriptionCost.Visible = false;
             descriptionPrompt.Visible = false;
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < 5; i++)
             {
                 headers[i].Visible = show;
                 sortButtons[i].Visible = show;
             }
             RefreshHeader();
             RefreshRows();
+            UpdateIngredientPolling();
         }
 
         internal void Layout()
         {
+            laidOut = true;
             const float margin = WindowGeometry.ContentLeft + WindowGeometry.ContentInset;
             const float gap = 8f;
             float paneWidth = WindowGeometry.ContentWidth - 2f * WindowGeometry.ContentInset;
             float tabWidth = (paneWidth - (CategoryCount - 1) * gap) / CategoryCount;
-            for (int i = 0; i < CategoryCount; i++)
+            for (int position = 0; position < CategoryCount; position++)
             {
-                float x = margin + i * (tabWidth + gap);
+                int i = CategoryOrder[position];
+                float x = margin + position * (tabWidth + gap);
                 journal.Place(tabs[i], x, TabTop, tabWidth, 39f);
-                float combined = IconSize + IconGap + CaptionWidths[i];
+                float captionWidth = Math.Min(captionWidths[i], tabWidth - IconSize - IconGap - 8f);
+                float combined = IconSize + IconGap + captionWidth;
                 float groupX = x + (tabWidth - combined) / 2f;
                 journal.Place(icons[i], groupX, TabTop + 6.5f, IconSize, IconSize);
                 journal.Place(captions[i], groupX + IconSize + IconGap,
-                    TabTop, CaptionWidths[i], 39f);
+                    TabTop, captionWidth, 39f);
             }
+            float paneHeight = PaneHeight - (VisibleRows - PageRows) * RowHeight;
+            float descriptionHeight = DescriptionHeight + (VisibleRows - PageRows) * RowHeight;
             float headY = PaneTop;
-            float listTop = headY + HeaderHeight - 1f;
+            float listTop = headY;
+            float bodyTop = headY + HeaderHeight - 1f;
             float tableWidth = paneWidth - ScrollWidth - ScrollGap;
             float outlineLeft = margin - OutlineInset;
             float outlineWidth = tableWidth + 2f * OutlineInset;
-            float outlineHeight = PaneTop + PaneHeight + OutlineBottomExtra - listTop;
+            float outlineHeight = PaneTop + paneHeight + OutlineBottomExtra - listTop;
             journal.Place(listPanel, outlineLeft, listTop, outlineWidth, outlineHeight);
-            journal.Place(listBody, outlineLeft + 1f, listTop, outlineWidth - 2f, outlineHeight - 1f);
+            journal.Place(listBody, outlineLeft + 1f, bodyTop, outlineWidth - 2f, PaneTop + paneHeight + OutlineBottomExtra - bodyTop - 1f);
 
             float headerX = margin;
-            journal.Place(tableHeader, headerX, headY, tableWidth, HeaderHeight);
+            journal.Place(tableHeader, headerX, headY + 1f, tableWidth, HeaderHeight - 1f);
             scrollbarLeft = margin + paneWidth - ScrollWidth;
             float usableWidth = tableWidth;
-            float nameWidth = usableWidth * 0.57f;
-            float tierWidth = usableWidth * 0.20f;
-            float costWidth = usableWidth - nameWidth - tierWidth;
-            float[] starts = { headerX, headerX + nameWidth, headerX + nameWidth + tierWidth };
-            float[] widths = { nameWidth, tierWidth, costWidth };
-            for (int i = 0; i < 3; i++)
+            float typeWidth = Enchantments ? usableWidth * 0.11f : 0f;
+            float ingredientsWidth = Enchantments ? usableWidth * 0.39f : 0f;
+            float nameWidth = usableWidth * (Enchantments ? 0.25f : 0.57f);
+            float tierWidth = usableWidth * (Enchantments ? 0.12f : 0.20f);
+            float costWidth = usableWidth - nameWidth - tierWidth - typeWidth - ingredientsWidth;
+            float[] starts = { headerX, headerX + nameWidth + typeWidth, headerX + nameWidth + typeWidth + tierWidth, headerX + nameWidth, headerX + nameWidth + typeWidth + tierWidth + costWidth };
+            float[] widths = { nameWidth, tierWidth, costWidth, typeWidth, ingredientsWidth };
+            ingredientColumnLeft = starts[4] + 4f;
+            ingredientColumnWidth = Math.Max(1f, ingredientsWidth - 8f);
+            for (int i = 0; i < 5; i++)
             {
+                if (i >= 3 && !Enchantments) continue;
                 float cellWidth = widths[i];
                 journal.Place(sortButtons[i], starts[i], headY, cellWidth, HeaderHeight);
                 journal.Place(headers[i], starts[i], headY, cellWidth, HeaderHeight);
@@ -748,28 +969,30 @@ namespace SupernaturalExpanded.Journal
                 float y = rowsY + i * RowHeight;
                 journal.Place(rowBackgrounds[i], rowsLeft, y, rowsWidth, RowHeight);
                 journal.Place(rowButtons[i], rowsLeft, y, rowsWidth, RowHeight);
-                journal.Place(rowNames[i], headerX + 11f, y, nameWidth - 15f, RowHeight);
+                journal.Place(rowNames[i], headerX + 4f, y, nameWidth - 8f, RowHeight);
+                journal.Place(rowTypes[i], starts[3], y, Math.Max(1f, typeWidth), RowHeight);
                 journal.Place(rowTiers[i], starts[1], y, tierWidth, RowHeight);
-                journal.Place(rowCosts[i], starts[2], y, costWidth - ArrowGutter, RowHeight);
+                journal.Place(rowCosts[i], starts[2], y, costWidth, RowHeight);
             }
             scrollbarTop = rowsY;
-            float downY = rowsY + VisibleRows * RowHeight - ScrollArrowHeight;
+            float downY = rowsY + PageRows * RowHeight - ScrollArrowHeight;
             journal.Place(upArrow, scrollbarLeft, rowsY, ScrollWidth, ScrollArrowHeight);
             journal.Place(scrollTrack, scrollbarLeft, rowsY + ScrollArrowHeight,
-                ScrollWidth, VisibleRows * RowHeight - 2f * ScrollArrowHeight);
+                ScrollWidth, PageRows * RowHeight - 2f * ScrollArrowHeight);
             journal.Place(downArrow, scrollbarLeft, downY, ScrollWidth, ScrollArrowHeight);
             journal.Place(emptyMessage, headerX + 5f,
-                rowsY + (VisibleRows * RowHeight - 40f) / 2f,
+                rowsY + (PageRows * RowHeight - 40f) / 2f,
                 nameWidth - 10f, 40f);
 
-            float descriptionTop = PaneTop + PaneHeight + DescriptionGap;
-            journal.Place(descriptionPanel, outlineLeft, descriptionTop, outlineWidth, DescriptionHeight);
-            journal.Place(descriptionBody, outlineLeft + 1f, descriptionTop + 1f, outlineWidth - 2f, DescriptionHeight - 2f);
+            float descriptionTop = PaneTop + paneHeight + DescriptionGap;
+            journal.Place(descriptionPanel, outlineLeft, descriptionTop, outlineWidth, descriptionHeight);
+            journal.Place(descriptionBody, outlineLeft + 1f, descriptionTop + 1f, outlineWidth - 2f, descriptionHeight - 2f);
             journal.Place(descriptionName, margin + 14f, descriptionTop + 8f, tableWidth - 28f, 22f);
-            journal.Place(descriptionMeta, margin + 14f, descriptionTop + 32f, 84f, 18f);
-            journal.Place(descriptionCost, margin + 98f, descriptionTop + 32f, tableWidth - 112f, 18f);
-            journal.Place(descriptionText, margin + 14f, descriptionTop + 56f, tableWidth - 28f, DescriptionHeight - 64f);
-            journal.Place(descriptionPrompt, margin + 14f, descriptionTop, tableWidth - 28f, DescriptionHeight);
+            detailLeft = margin + 14f;
+            detailTop = descriptionTop + 32f;
+            detailWidth = tableWidth - 28f;
+            journal.Place(descriptionText, margin + 14f, descriptionTop + 56f, tableWidth - 28f, descriptionHeight - 64f);
+            journal.Place(descriptionPrompt, margin + 14f, descriptionTop, tableWidth - 28f, descriptionHeight);
             RefreshRows();
         }
     }
