@@ -5,7 +5,6 @@ from dataclasses import dataclass
 import hashlib
 import json
 import os
-import sys
 from itertools import chain
 from pathlib import Path
 from tempfile import TemporaryDirectory

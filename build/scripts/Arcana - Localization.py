@@ -2,7 +2,6 @@
 import json
 import re
 import struct
-from pathlib import Path
 from arcana_packaging import Key, STBL, fnv64
 from arcana_resources import ROOT, TREES, WITCH, GENIE, FAIRY
 from arcana_resources import class_text, file_text
@@ -147,7 +146,6 @@ def runtime_keys():
         formatted["Arcana.Genie.Blessing." + blessing + ".Granted"] = {"0"}
     for occult, rank in FIRST_RANKS:
         keys.update(("Arcana." + occult + ".Rank.Full." + rank, "Arcana." + occult + ".Rank.Description." + rank))
-    formatted["Arcana.Genie.Wishes.DeathEscaped"] = {"0"}
     for name in re.findall(r'Moodlet\("(\w+)"', class_text(ROOT, "FairyMoodlets")):
         keys.update("Arcana.Fairy.Moodlet." + name + "." + part for part in ("Name", "Description"))
     genie_buff_source = class_text(ROOT, "GenieOutcomeBuffs")
@@ -158,9 +156,10 @@ def runtime_keys():
             short = key.rsplit(".", 1)[1]
             if short in ("FortunesDebt",):
                 formatted[key] = set()
-            elif key in ("Arcana.Genie.Wish.Success.Resurrect","Arcana.Genie.Wish.Success.Love",
+            elif key in ("Arcana.Genie.Wish.Success.Love", "Arcana.Genie.Wish.Success.Resurrect",
+                         "Arcana.Genie.Wish.Failure.Resurrect",
                          "Arcana.Genie.Wish.Success.More", "Arcana.Genie.Wish.Success.Fortune",
-                         "Arcana.Genie.Wish.Failure.Resurrect", "Arcana.Genie.Fate.ThingYouLoveMost", "Arcana.Genie.Fate.ForgottenLove"):
+                         "Arcana.Genie.Fate.ForgottenLove", "Arcana.Genie.Fate.ThingYouLoveMost"):
                 formatted[key] = {"0", "1"}
             else:
                 formatted[key] = {"0"}
@@ -300,7 +299,7 @@ def generate_english(destination=GENERATED):
     english = catalogs()[ENGLISH]
     lines = [
 
-        "namespace SupernaturalExpanded.Journal",
+        "namespace Arcana",
         "{",
         "    internal static class ArcanaEnglish",
         "    {",

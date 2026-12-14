@@ -1,18 +1,15 @@
-using System;
-using System.Collections.Generic;
-using System.Reflection;
-using Sims3.Gameplay.ActorSystems;
-using Sims3.Gameplay.Actors;
-using Sims3.Gameplay.CAS;
-using Sims3.Gameplay.Socializing;
-using Sims3.Gameplay.Utilities;
-using Sims3.SimIFace.CAS;
-using Sims3.SimIFace.CustomContent;
-using Sims3.SimIFace;
-using Sims3.UI.Hud;
-
-namespace SupernaturalExpanded.Journal
+namespace Arcana
 {
+    using global::System;
+    using global::System.Reflection;
+    using global::Sims3.Gameplay.ActorSystems;
+    using global::Sims3.Gameplay.Actors;
+    using global::Sims3.Gameplay.CAS;
+    using global::Sims3.Gameplay.Socializing;
+    using global::Sims3.Gameplay.Utilities;
+    using global::Sims3.SimIFace;
+    using global::Sims3.SimIFace.CustomContent;
+
     internal static class WishBuffs
     {
         internal static readonly BuffNames GoneWrong = (BuffNames)ResourceUtils.HashString64("ArcanaWishGoneWrong");
@@ -75,7 +72,6 @@ namespace SupernaturalExpanded.Journal
         internal static Buff.BuffData GoneWrongData(bool romance)
         { return Data(GoneWrong, "Arcana.Genie.WishBuff.GoneWrong.Name", "Arcana.Genie.WishBuff.GoneWrong.Description", -25, 24f, romance); }
 
-        // Wish moodlets share the native-style builder; a few borrow a specific native icon.
         internal static Buff.BuffData Data(BuffNames guid, string name, string description, int mood, float hours, bool romance)
         {
             Buff.BuffData data = OccultMoodlets.Data(guid, name, description, mood, hours, romance);
@@ -116,7 +112,6 @@ namespace SupernaturalExpanded.Journal
                 existing.TimeoutCount = minutes;
         }
 
-        internal static void GiveWrong(Sim sim, float hours) { GiveWrong(sim, hours, -25); }
         internal static void GiveWrong(Sim sim, float hours, int mood)
         {
             if (sim == null || sim.BuffManager == null) return;
@@ -320,8 +315,8 @@ namespace SupernaturalExpanded.Journal
             Outcome("HomeSweetLamp", 0, OccultMoodlets.Indefinite, "PocketPalace"),
             Outcome("PeaceTurnedSour", -25, 72, BuffNames.WishForWorldPeace),
             Outcome("MiseryTurnedSour", -25, 72, BuffNames.WishForWorldMisery),
-            Outcome("UnfinishedBusiness", -25, 24, BuffNames.FeelingUnlucky),
             Outcome("LoveUnwished", -25, 24, BuffNames.WishForLove),
+            Outcome("UnfinishedBusiness", -25, 24, BuffNames.FeelingUnlucky),
             Outcome("BorrowedTime", -25, 24, BuffNames.Tired),
             Outcome("EmptyNest", -25, 48, BuffNames.WishForLargeFamily),
             Outcome("JoyGone", -25, 24, BuffNames.WishHappiness),

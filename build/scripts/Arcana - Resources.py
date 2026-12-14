@@ -4,17 +4,42 @@ from pathlib import Path
 from arcana_packaging import fnv64
 import struct
 
-# Shared C# source inspection
+# Shared C# source inspection. The catalog declarations must retain literal
+# Power(...) calls and IDs; this is a C# 3 lexical scanner, not a C# compiler.
+# Build scripts run in a fresh process. Index each project once per invocation.
+_SOURCE_INDEX = {}
+_TYPE = re.compile(
+    r'^[ \t]*(?:(?:internal|public|private|protected|static|sealed|abstract|partial|new)\s+)*'
+    r'(?:class|struct|interface|enum)\s+(?P<name>[A-Za-z_]\w*)\b', re.M)
+# Match complete comments, normal/character literals and verbatim strings in
+# source order; replacing them with spaces preserves offsets and line boundaries.
+_NONCODE = re.compile(r'//[^\n]*|/\*.*?\*/|@"(?:""|[^"])*"|"(?:\\.|[^"\\\r\n])*"|\'(?:\\.|[^\'\\\r\n])*\'', re.S)
+
+
+def _mask(text):
+    return _NONCODE.sub(lambda m: re.sub(r'[^\r\n]', ' ', m.group()), text)
+
+
+def _source_index(root_dir):
+    root = Path(root_dir).resolve()
+    if root not in _SOURCE_INDEX:
+        definitions = {}
+        for path in sorted((root / 'src').rglob('*.cs')):
+            text = path.read_text(encoding='utf-8-sig')
+            masked = _mask(text)
+            for match in _TYPE.finditer(masked):
+                definitions.setdefault(match.group('name'), []).append((path, text, masked, match))
+        _SOURCE_INDEX[root] = definitions
+    return _SOURCE_INDEX[root]
+
+
 def _definition(root_dir, name):
-    pattern = re.compile(
-        r'^\s*(?:(?:internal|public|private|static|sealed|abstract)\s+)*'
-        r'(?:class|struct|interface|enum)\s+' + re.escape(name) + r'\b', re.M)
-    for path in sorted((Path(root_dir) / 'src').rglob('*.cs')):
-        text = path.read_text(encoding='utf-8-sig')
-        match = pattern.search(text)
-        if match:
-            return path, text, match
-    raise KeyError(name)
+    matches = _source_index(root_dir).get(name, [])
+    if not matches:
+        raise KeyError(name)
+    if len(matches) != 1:
+        raise ValueError(f"Ambiguous C# type {name}: " + ', '.join(str(item[0]) for item in matches))
+    return matches[0]
 
 
 def file_text(root_dir, name):
@@ -22,16 +47,19 @@ def file_text(root_dir, name):
 
 
 def class_text(root_dir, name):
-    _, text, match = _definition(root_dir, name)
-    depth, index = 0, text.index('{', match.end())
-    while True:
-        if text[index] == '{':
+    path, text, masked, match = _definition(root_dir, name)
+    start = masked.find('{', match.end())
+    if start < 0:
+        raise ValueError(f"{path}: missing body for {name}")
+    depth = 0
+    for index in range(start, len(masked)):
+        if masked[index] == '{':
             depth += 1
-        elif text[index] == '}':
+        elif masked[index] == '}':
             depth -= 1
             if depth == 0:
                 return text[match.start():index + 1]
-        index += 1
+    raise ValueError(f"{path}: unclosed body for {name}")
 
 
 # Perk tree metadata

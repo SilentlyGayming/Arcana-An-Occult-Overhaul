@@ -47,26 +47,5 @@
     "instance": "856ED2FD92260E45",
     "file": "ArcanaElfshot.jazz.bin",
     "sha256": "1c6dd18c6349beed47dce1b6b20e20877cb5a57729f371567f20775cc9ce1903"
-  },
-  {
-    "type": 1797309683,
-    "group": 1879048192,
-    "instance": "2FE873F11B79DC94",
-    "file": "a_arcana_enchant_cast_x.clip.bin",
-    "sha256": "4b00cb15df234d9a488935a611a56f5eff09718b4cf61d1437d859e05450daac"
-  },
-  {
-    "type": 47570707,
-    "group": 0,
-    "instance": "D3789FED73A650A4",
-    "file": "ArcanaEnchantCast.jazz.bin",
-    "sha256": "e3567ec7d01f067bb60e36278a558a4a234a3b633bce098b31c366d0436c6032"
-  },
-  {
-    "type": 1797309683,
-    "group": 0,
-    "instance": "3792359A0D75E49B",
-    "file": "a_arcana_lookingLively_x.clip.bin",
-    "sha256": "7607d65015cc307bdc489a80e504fb59d3b8f6f0cdb681d4692cfef119ddedaf"
   }
 ]

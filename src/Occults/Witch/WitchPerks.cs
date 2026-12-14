@@ -1,7 +1,7 @@
-using System.Collections.Generic;
-
-namespace SupernaturalExpanded.Journal
+namespace Arcana
 {
+    using global::System.Collections.Generic;
+
     internal static class WitchTree
     {
         internal static readonly OccultTree Tree = Create();

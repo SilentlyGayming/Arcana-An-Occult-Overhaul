@@ -1,7 +1,51 @@
-namespace SupernaturalExpanded.Journal
+namespace Arcana
 {
-    using System;
-    using System.Collections.Generic;
+    using global::System;
+    using global::System.Collections.Generic;
+    using global::Sims3.Gameplay.CAS;
+    using global::Sims3.Gameplay.Skills;
+
+    internal static class FairyPerkLayer
+    {
+        internal static FairyRules Read(PerkRecord record)
+        {
+            FairyRules rules = new FairyRules();
+            rules.Active = true;
+            if (record == null) return rules;
+            rules.Essence = Math.Min(3, record.TierOf("FaerieEssence"));
+            rules.SweetDreams = Math.Min(3, record.TierOf("SweetDreams"));
+            rules.FairTrade = Math.Min(3, record.TierOf("GiftOfTheFae"));
+            rules.SweetTooth = Owns(record, "EmotionalAppetite");
+            rules.Resonance = Owns(record, "Resonance");
+            rules.Feeling = Owns(record, "FairyGraces");
+            rules.Catching = Owns(record, "KindredSpirits");
+            rules.Court = Owns(record, "HeartOfTheCourt");
+            rules.OddJobs = Owns(record, "Spellbinding");
+            rules.DustBunnies = Owns(record, "FairyDust");
+            rules.TwiceCharmed = Owns(record, "MasterCraftsman");
+            rules.Relics = Owns(record, "GreaterEnchantment");
+            rules.MadeToLast = Owns(record, "LivingMagic");
+            rules.Heirlooms = Owns(record, "Masterwork");
+            rules.FairyRing = Owns(record, "NurtureNature");
+            rules.MagicBeans = Owns(record, "ForagerFae");
+            rules.DewDrop = Owns(record, "ChildOfTheEarth");
+            rules.GoodFolk = Owns(record, "WildGrowth");
+            rules.Birds = Owns(record, "AncientGrove");
+            rules.Changeling = Owns(record, "MotherNaturesGift");
+            rules.Trickster = Owns(record, "TheTrickster");
+            rules.Mistaken = Owns(record, "SilverTongue");
+            rules.FortunesFool = Owns(record, "FortunesFool");
+            rules.LastLaugh = Owns(record, "TheLastLaugh");
+            rules.Deceiver = Owns(record, "TheGreatDeceiver");
+            rules.DreadWolf = Owns(record, "TheDreadWolf");
+            return rules;
+        }
+
+        private static bool Owns(PerkRecord record, string key)
+        {
+            return record.TierOf(key) > 0;
+        }
+    }
 
     internal static class FairyTree
     {
@@ -14,7 +58,6 @@ namespace SupernaturalExpanded.Journal
         private static readonly uint[] BranchColors = { Reverie, Tinker, FirstBorn, Fool };
         private static readonly uint[] EntryColors = { 0xFFFF99DF, 0xFFC192FE, 0xFF6CD296, 0xFFFAE075 };
 
-        // Rank II, the two Rank III perks, Rank IV, Rank V and the Ultimate of each path.
         private static readonly string[][] PathPerks =
         {
             new[] { "Heartstrings", "EmotionalAppetite", "Resonance", "FairyGraces", "KindredSpirits", "HeartOfTheCourt" },
@@ -122,7 +165,7 @@ namespace SupernaturalExpanded.Journal
                 }
                 fourth[i] = line[3];
             }
-            // The first Rank IV perk locks the specialization.
+
             for (int i = 0; i < fourth.Length; i++)
             {
                 List<Perk> rivals = new List<Perk>(fourth);
@@ -152,22 +195,9 @@ namespace SupernaturalExpanded.Journal
         }
 
         private static Perk Power(string key, Rank rank, float lane, string name, params int[] costs)
-        {
-            int column = (int)Math.Floor(lane);
-            return new Perk(key, rank, column, lane - column, name, costs);
-        }
+        { return Perk.AtLane(key, rank, lane, name, costs); }
     }
-}
 
-namespace SupernaturalExpanded.Journal
-{
-    using System;
-    using System.Collections.Generic;
-    using Sims3.Gameplay.CAS;
-    using Sims3.Gameplay.Skills;
-    using Sims3.SimIFace;
-
-    // Technical lines under each Fairy perk description. Rank I perks show the value of the level that comes next.
     internal static class FairyPerkBenefits
     {
         internal static TooltipModifier[] For(Perk perk, int descriptionIndex)
@@ -203,7 +233,7 @@ namespace SupernaturalExpanded.Journal
                     Benefits(lines, "Resonance", 2);
                     break;
                 case "FairyGraces":
-                    Benefits(lines, "FairyGraces", 4);
+                    Benefits(lines, "FairyGraces", 3);
                     break;
                 case "KindredSpirits":
                     Benefits(lines, "KindredSpirits", 3);
@@ -265,7 +295,6 @@ namespace SupernaturalExpanded.Journal
                 case "TheDreadWolf":
                     Benefits(lines, "TheDreadWolf", 4);
                     break;
-
             }
             return lines.ToArray();
         }
@@ -274,7 +303,7 @@ namespace SupernaturalExpanded.Journal
         {
             for (int i = 1; i <= count; i++)
                 lines.Add(new TooltipModifier(JournalText.Get("Arcana.Fairy.Benefit." + key + "." + i.ToString(System.Globalization.CultureInfo.InvariantCulture)),
-                    true, false, key == "EmotionalAppetite" && i == 3, false, 4, key == "EmotionalAppetite" && i == 3));
+                    true, false));
         }
 
         private static void Add(List<TooltipModifier> lines, string text)
@@ -343,10 +372,8 @@ namespace SupernaturalExpanded.Journal
         }
     }
 
-    // Kept apart from FairyRanks so the layout tests can build the text and tree types without the game's Sim and skill assemblies.
     internal static class FairyRankReader
     {
-        // A Fairy's rank is half its Fairy Magic skill level, like the Genie's, from Faint at levels 0-1 to Radiant at levels 8-10.
         internal static bool TryRead(SimDescription sim, out Rank rank)
         {
             rank = Rank.Novice;

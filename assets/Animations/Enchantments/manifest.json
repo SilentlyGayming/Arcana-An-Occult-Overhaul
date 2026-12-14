@@ -1,0 +1,23 @@
+[
+  {
+    "type": 1797309683,
+    "group": 1879048192,
+    "instance": "2FE873F11B79DC94",
+    "file": "a_arcana_enchant_cast_x.clip.bin",
+    "sha256": "1ba153a0651d9bf3ba2830812571e2edbb5ea7e58aeaf3f715144109b9d93125"
+  },
+  {
+    "type": 47570707,
+    "group": 0,
+    "instance": "D3789FED73A650A4",
+    "file": "ArcanaEnchantCast.jazz.bin",
+    "sha256": "e3567ec7d01f067bb60e36278a558a4a234a3b633bce098b31c366d0436c6032"
+  },
+  {
+    "type": 1797309683,
+    "group": 0,
+    "instance": "3792359A0D75E49B",
+    "file": "a_arcana_ghostlyGlamour_x.clip.bin",
+    "sha256": "7607d65015cc307bdc489a80e504fb59d3b8f6f0cdb681d4692cfef119ddedaf"
+  }
+]

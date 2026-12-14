@@ -1,47 +1,69 @@
-namespace SupernaturalExpanded.Journal
+namespace Arcana
 {
-    using System;
-    using System.Reflection;
-    using Sims3.Gameplay.ActorSystems;
-    using Sims3.Gameplay.Actors;
-    using Sims3.Gameplay.Autonomy;
-    using Sims3.Gameplay;
+    using global::System;
+    using global::System.Collections.Generic;
+    using global::System.Reflection;
+    using global::Sims3.Gameplay;
+    using global::Sims3.Gameplay.ActorSystems;
+    using global::Sims3.Gameplay.Actors;
+    using global::Sims3.Gameplay.Autonomy;
+    using global::Sims3.SimIFace;
+    using global::Sims3.UI;
+    using global::Sims3.UI.Hud;
 
-    // Native PlantSim behaviour: DisableMotive freezes at its ideal value, clears
-    // decay arrows and blocks changes. Persist only our ownership, not native tunings.
+    // Use the native motive freeze and save only which needs Arcana disabled.
     internal static class FairyNeeds
     {
         private static readonly CommodityKind[] Held = { CommodityKind.Hunger, CommodityKind.Bladder };
         private static readonly FieldInfo Disabled = typeof(Motive).GetField("mInstanceDisabled", NativeReflection.Instance);
-        private static readonly FieldInfo Decay = typeof(Motive).GetField("mInstanceHasDecay", NativeReflection.Instance);
         internal static bool Active(Sim sim)
         {
             return sim != null && !sim.HasBeenDestroyed && sim.SimDescription != null && FairyPower.IsFairy(sim)
-                && FairyPerkLayer.Read(FairyProgressStore.Ledger.ReadCommitted(sim.SimDescription.SimDescriptionId)).Feeling;
+                && FairyPerkLayer.Read(FairyProgressStore.Ledger.ReadCommitted(sim.SimDescription)).Feeling;
         }
-        internal static void RefreshAll() { RefreshAll(Queries.GetObjects<Sim>()); }
-        internal static void RefreshAll(Sim[] sims)
+
+        internal static bool ActiveForHud(Sim sim)
         {
-            foreach (Sim sim in sims) Refresh(sim);
+            if (!PerkLedger.WorldReady || sim == null || sim.HasBeenDestroyed || sim.SimDescription == null || !FairyPower.IsFairy(sim)) return false;
+            SpellKnowledgeSkill state = FairyPower.Read(sim.SimDescription, false);
+            bool newer;
+            PerkRecord perks = state == null ? null : PerkRecord.Decode(state.GetPerkData(Sims3.UI.Hud.OccultTypes.Fairy), out newer);
+            return FairyPerkLayer.Read(perks).Feeling;
+        }
+        internal static void RefreshAll() { RefreshAll(Sims3.Gameplay.Queries.GetObjects<Sim>()); }
+        internal static void RefreshAll(Sim[] sims) { RefreshAll(sims, null); }
+        internal static void RefreshAll(Sim[] sims, Dictionary<Sim, bool> refreshed)
+        {
+            foreach (Sim sim in sims)
+            {
+                if (sim == null || (refreshed != null && refreshed.ContainsKey(sim))) continue;
+                try { Refresh(sim); }
+                catch (Sims3.SimIFace.ResetException) { throw; }
+                catch (Exception error) { JournalBootstrap.ReportOnce("Fairy needs upkeep", error); }
+            }
         }
         internal static void Refresh(Sim sim)
         {
             if (sim == null || sim.HasBeenDestroyed || sim.SimDescription == null || sim.Motives == null) return;
-            bool active = Active(sim);
+            Refresh(sim, Active(sim));
+        }
+        internal static void Refresh(Sim sim, bool active)
+        {
+            if (sim == null || sim.HasBeenDestroyed || sim.SimDescription == null || sim.Motives == null) return;
             SpellKnowledgeSkill state = FairyPower.Read(sim.SimDescription, active);
             if (state == null) return;
             foreach (CommodityKind kind in Held)
             {
                 Motive motive = sim.Motives.GetMotive(kind);
                 if (motive == null) continue;
-                string key = "fairy_needs_owned_" + kind;
+                string key = kind == CommodityKind.Hunger ? "fairy_needs_owned_Hunger" : "fairy_needs_owned_Bladder";
                 float owned = state.Value(key);
                 bool disabled = (bool)NativeReflection.Field(Disabled, motive, "Motive.mInstanceDisabled");
                 if (active)
                 {
                     if (owned == 0f && !disabled)
                     {
-                        bool decays = (bool)NativeReflection.Field(Decay, motive, "Motive.mInstanceHasDecay");
+                        bool decays = motive.HasDecay;
                         state.SetValue(key, decays ? 1f : 2f);
                     }
                     if (!disabled)
@@ -73,47 +95,46 @@ namespace SupernaturalExpanded.Journal
             foreach (BuffNames id in buffs) sim.BuffManager.RemoveElement(id);
         }
     }
-}
 
-namespace SupernaturalExpanded.Journal
-{
-    using System;
-    using System.Reflection;
-    using Sims3.Gameplay;
-    using Sims3.Gameplay.Actors;
-    using Sims3.SimIFace;
-    using Sims3.UI;
-    using Sims3.UI.Hud;
-
-    // Each bar gets an Arcana-owned layout instance. Native cover controls are read
-    // only for their current geometry; never shown, hidden or edited.
+    // Use private covers positioned from native controls without editing those controls.
     internal sealed class FairyNeedsHud : IDisposable
     {
         private static readonly Type PanelType = typeof(HudController).Assembly.GetType("Sims3.UI.Hud.MotivesPanel");
         private static readonly MethodInfo PanelInstance = NativeReflection.Getter(PanelType, "Instance", NativeReflection.Static);
-        private static readonly FieldInfo Hunger = PanelType.GetField("mHungerPlantSimWraps", NativeReflection.Instance);
-        private static readonly FieldInfo Bladder = PanelType.GetField("mBladderPlantSimWraps", NativeReflection.Instance);
+        private static readonly FieldInfo Hunger = PanelType == null ? null : PanelType.GetField("mHungerPlantSimWraps", NativeReflection.Instance);
+        private static readonly FieldInfo Bladder = PanelType == null ? null : PanelType.GetField("mBladderPlantSimWraps", NativeReflection.Instance);
         private Cover hunger, bladder;
         private readonly FairyNeedColors colors = new FairyNeedColors();
         internal void Update(IHudModel model)
         {
+            if (PanelInstance == null)
+            {
+                Dispose();
+                JournalBootstrap.ReportOnce("Fairy needs HUD", new MissingMethodException("MotivesPanel.Instance"));
+                return;
+            }
             object panel = NativeReflection.Call(PanelInstance, null, null, "MotivesPanel.Instance");
             SimInfo info = model == null ? null : model.GetCurrentSimInfo();
             Sim sim = info == null ? null : GlobalFunctions.ConvertGuidToObject<Sim>(info.mGuid);
-            FairyNeeds.Refresh(sim);
-            colors.Update(panel, sim != null && FairyPower.IsFairy(sim));
-            if (panel == null || !FairyNeeds.Active(sim)) { ReleaseCovers(); return; }
-            Window h = NativeReflection.Field(Hunger, panel, "MotivesPanel.mHungerPlantSimWraps") as Window;
-            Window b = NativeReflection.Field(Bladder, panel, "MotivesPanel.mBladderPlantSimWraps") as Window;
-            if (h == null || b == null || h.Disposed || b.Disposed || h.Parent == null || b.Parent == null)
+            colors.Update(panel, info, MagicCasters.HasOccult(sim, OccultTypes.Fairy));
+            if (panel == null || !FairyNeeds.ActiveForHud(sim)) { ReleaseCovers(); return; }
+            if (Hunger == null || Bladder == null)
+            {
+                ReleaseCovers();
+                JournalBootstrap.ReportOnce("Fairy needs cover", new MissingFieldException("MotivesPanel native cover controls"));
+                return;
+            }
+            Window hungerCover = NativeReflection.Field(Hunger, panel, "MotivesPanel.mHungerPlantSimWraps") as Window;
+            Window bladderCover = NativeReflection.Field(Bladder, panel, "MotivesPanel.mBladderPlantSimWraps") as Window;
+            if (hungerCover == null || bladderCover == null || hungerCover.Disposed || bladderCover.Disposed || hungerCover.Parent == null || bladderCover.Parent == null)
             { ReleaseCovers(); return; }
-            if (hunger == null || !hunger.Matches(h) || bladder == null || !bladder.Matches(b))
+            if (hunger == null || !hunger.Matches(hungerCover) || bladder == null || !bladder.Matches(bladderCover))
             {
                 ReleaseCovers();
                 try
                 {
-                    hunger = new Cover(h, "Arcana.Fairy.Needs.Hunger");
-                    bladder = new Cover(b, "Arcana.Fairy.Needs.Bladder");
+                    hunger = new Cover(hungerCover, "Arcana.Fairy.Needs.Hunger");
+                    bladder = new Cover(bladderCover, "Arcana.Fairy.Needs.Bladder");
                 }
                 catch { ReleaseCovers(); throw; }
             }
@@ -125,8 +146,10 @@ namespace SupernaturalExpanded.Journal
         }
         private void ReleaseCovers()
         {
-            try { if (hunger != null) hunger.Dispose(); }
-            finally { if (bladder != null) bladder.Dispose(); hunger = null; bladder = null; }
+            Cover oldHunger = hunger, oldBladder = bladder;
+            hunger = null; bladder = null;
+            try { if (oldHunger != null) oldHunger.Dispose(); }
+            finally { if (oldBladder != null) oldBladder.Dispose(); }
         }
         private sealed class Cover : IDisposable
         {
@@ -155,7 +178,7 @@ namespace SupernaturalExpanded.Journal
                         UIImage loaded = UIManager.LoadUIImage(art);
                         if (NativeUi.HasImage(loaded)) { dustDrawing.Image = loaded; dustAvailable = true; }
                     }
-                    // The native bar and its tooltip are never modified.
+
                     dust.IgnoreMouse = true;
                     root.TooltipText = message;
                 }
@@ -179,67 +202,139 @@ namespace SupernaturalExpanded.Journal
             {
                 if (disposed) return;
                 disposed = true;
-                // Shutdown only our own layout, including when its parent was already
-                // destroyed by a HUD rebuild. Never restore or toggle EA controls.
+                // Remove only Arcana's cover, even after a native HUD rebuild.
                 NativeLayouts.Release(layout, root != null && root.Disposed);
             }
         }
     }
-}
 
-namespace SupernaturalExpanded.Journal
-{
-    using System;
-    using System.Collections.Generic;
-    using System.Reflection;
-    using Sims3.SimIFace;
-    using Sims3.UI;
-    using Sims3.UI.Hud;
-
-    // Per-window tint only. No native MotiveInfo, tuning, layout or texture is
-    // replaced. Native updates may repaint these fills, so run after HUD refresh.
+    // Tint only the displayed bars after native repaint; leave motive data and textures intact.
     internal sealed class FairyNeedColors : IDisposable
     {
         private static readonly Type PanelType = typeof(HudController).Assembly.GetType("Sims3.UI.Hud.MotivesPanel");
-        private static readonly Type BarType = PanelType.GetNestedType("MotiveBar", BindingFlags.Public | BindingFlags.NonPublic);
-        private static readonly FieldInfo Bars = PanelType.GetField("mMotiveBars", NativeReflection.Instance);
-        private static readonly FieldInfo Foreground = BarType.GetField("mForegroundFillWin", NativeReflection.Instance);
-        private readonly Dictionary<Window, Color> originals = new Dictionary<Window, Color>();
-        private uint applied;
-        internal void Update(object panel, bool fairy)
+        private static readonly Type BarType = PanelType == null ? null : PanelType.GetNestedType("MotiveBar", BindingFlags.Public | BindingFlags.NonPublic);
+        private static readonly FieldInfo Bars = PanelType == null ? null : PanelType.GetField("mMotiveBars", NativeReflection.Instance);
+        private static readonly FieldInfo Foreground = BarType == null ? null : BarType.GetField("mForegroundFillWin", NativeReflection.Instance);
+        private static readonly FieldInfo NativeRanges = typeof(Sims3.Gameplay.Autonomy.Motive).GetField("kLHSMoodColorRanges", NativeReflection.Static);
+
+        private const float MissingMotive = -1000f;
+        private readonly Dictionary<WindowBase, Color> natives = new Dictionary<WindowBase, Color>();
+        private readonly Dictionary<WindowBase, uint> painted = new Dictionary<WindowBase, uint>();
+        private bool reported;
+
+        internal void Update(object panel, SimInfo info, bool fairy)
         {
-            if (panel == null || !fairy) { Dispose(); return; }
-            uint accent = OccultAssetData.Accent(OccultTypes.Fairy);
+            if (panel == null || !fairy || info == null || info.mMotives == null) { Dispose(); return; }
+            if (Bars == null || Foreground == null)
+            {
+                Dispose();
+                Report(new MissingFieldException("MotivesPanel.mMotiveBars or MotiveBar.mForegroundFillWin"));
+                return;
+            }
             Array bars = NativeReflection.Field(Bars, panel, "MotivesPanel.mMotiveBars") as Array;
             if (bars == null) { Dispose(); return; }
-            List<Window> present = new List<Window>();
-            foreach (object bar in bars)
+            float hue, saturation, value;
+            Color accent = new Color(OccultAssetData.Accent(OccultTypes.Fairy));
+            ToHsv(accent, out hue, out saturation, out value);
+            float topSaturation, topValue;
+            NativeTop(out topSaturation, out topValue);
+            List<WindowBase> present = new List<WindowBase>();
+            for (int i = 0; i < bars.Length && i < info.mMotives.Length; i++)
             {
-                if (bar == null) continue;
-                Window fill = NativeReflection.Field(Foreground, bar, "MotiveBar.mForegroundFillWin") as Window;
+                object bar = bars.GetValue(i);
+                MotiveInfo motive = info.mMotives[i];
+                if (bar == null || motive == null || motive.mValue <= MissingMotive) continue;
+                // EA declares this control as WindowBase, not necessarily Window.
+                WindowBase fill = NativeReflection.Field(Foreground, bar, "MotiveBar.mForegroundFillWin") as WindowBase;
                 if (fill == null || fill.Disposed) continue;
                 present.Add(fill);
-                // Capture the latest native health/motive color before our tint, so
-                // selection changes never restore an obsolete red/green snapshot.
-                if (!originals.ContainsKey(fill) || fill.ShadeColor.ARGB != applied)
-                    originals[fill] = fill.ShadeColor;
-                fill.ShadeColor = new Color(accent);
+                // Native fills are HSV tuning already converted to RGB; urgency lives in the
+                // background fill, so keep the native depth cue and swap only the hue.
+                float nativeHue, nativeSaturation, nativeValue;
+                ToHsv(motive.mFillColor, out nativeHue, out nativeSaturation, out nativeValue);
+                uint tint = FromHsv(hue, Math.Min(1f, nativeSaturation * saturation / topSaturation),
+                    Math.Min(1f, nativeValue * value / topValue), motive.mFillColor.Alpha);
+                natives[fill] = motive.mFillColor;
+                painted[fill] = tint;
+                if (fill.ShadeColor.ARGB != tint)
+                {
+                    fill.ShadeColor = new Color(tint);
+                    fill.Invalidate();
+                }
             }
-            List<Window> gone = new List<Window>();
-            foreach (KeyValuePair<Window, Color> pair in originals)
-                if (!present.Contains(pair.Key)) { Restore(pair.Key, pair.Value); gone.Add(pair.Key); }
-            foreach (Window fill in gone) originals.Remove(fill);
-            applied = accent;
+            List<WindowBase> gone = new List<WindowBase>();
+            foreach (WindowBase fill in painted.Keys)
+                if (!present.Contains(fill)) gone.Add(fill);
+            foreach (WindowBase fill in gone) Restore(fill);
         }
-        private void Restore(Window fill, Color color)
+
+        private void Report(Exception error)
         {
-            // A fresh native repaint wins; don't overwrite another Sim's UI update.
-            if (!fill.Disposed && fill.ShadeColor.ARGB == applied) fill.ShadeColor = color;
+            if (reported) return;
+            reported = true;
+            JournalBootstrap.ReportOnce("Tinting Fairy need bars", error);
         }
+
+        private static void NativeTop(out float saturation, out float value)
+        {
+            saturation = 0.9f; value = 0.9f;
+            float[] ranges = NativeRanges == null ? null : NativeRanges.GetValue(null) as float[];
+            if (ranges == null || ranges.Length < 6 || ranges[4] <= 0f || ranges[5] <= 0f) return;
+            saturation = ranges[4]; value = ranges[5];
+        }
+
+        private static void ToHsv(Color color, out float hue, out float saturation, out float value)
+        {
+            float red = color.Red / 255f, green = color.Green / 255f, blue = color.Blue / 255f;
+            float brightest = Math.Max(red, Math.Max(green, blue)), darkest = Math.Min(red, Math.Min(green, blue)), spread = brightest - darkest;
+            value = brightest;
+            saturation = brightest <= 0f ? 0f : spread / brightest;
+            if (spread <= 0f) { hue = 0f; return; }
+            if (brightest == red) hue = (green - blue) / spread;
+            else if (brightest == green) hue = 2f + (blue - red) / spread;
+            else hue = 4f + (red - green) / spread;
+            hue /= 6f;
+            if (hue < 0f) hue += 1f;
+        }
+
+        private static uint FromHsv(float hue, float saturation, float value, byte alpha)
+        {
+            float sector = hue * 6f % 6f;
+            int index = (int)Math.Floor(sector);
+            float part = sector - index;
+            float low = value * (1f - saturation), falling = value * (1f - saturation * part), rising = value * (1f - saturation * (1f - part));
+            float red, green, blue;
+            switch (index)
+            {
+                case 0: red = value; green = rising; blue = low; break;
+                case 1: red = falling; green = value; blue = low; break;
+                case 2: red = low; green = value; blue = rising; break;
+                case 3: red = low; green = falling; blue = value; break;
+                case 4: red = rising; green = low; blue = value; break;
+                default: red = value; green = low; blue = falling; break;
+            }
+            return new Color((int)Math.Round(red * 255f), (int)Math.Round(green * 255f), (int)Math.Round(blue * 255f), alpha).ARGB;
+        }
+
+        private void Restore(WindowBase fill)
+        {
+            uint tint;
+            Color native;
+
+            if (painted.TryGetValue(fill, out tint) && natives.TryGetValue(fill, out native)
+                && !fill.Disposed && fill.ShadeColor.ARGB == tint)
+            {
+                fill.ShadeColor = native;
+                fill.Invalidate();
+            }
+            painted.Remove(fill);
+            natives.Remove(fill);
+        }
+
         public void Dispose()
         {
-            foreach (KeyValuePair<Window, Color> pair in originals) Restore(pair.Key, pair.Value);
-            originals.Clear(); applied = 0;
+            foreach (WindowBase fill in new List<WindowBase>(painted.Keys)) Restore(fill);
+            painted.Clear(); natives.Clear();
         }
     }
 }

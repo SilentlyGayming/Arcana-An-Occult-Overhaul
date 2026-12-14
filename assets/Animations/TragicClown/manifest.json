@@ -1,0 +1,44 @@
+[
+  {
+    "type": 1797309683,
+    "group": 1879048192,
+    "instance": "15D7507C94DD5ACF",
+    "file": "a_arcana_tragicClown_cry_x.clip.bin",
+    "sha256": "3f6a55fa06eb3f296235fc2b3763a377669b8172d9b4567acf17ea526e5ddd5f"
+  },
+  {
+    "type": 1797309683,
+    "group": 1879048192,
+    "instance": "756595614EA1D449",
+    "file": "a_arcana_tragicClown_cryShort_x.clip.bin",
+    "sha256": "4149598ec5c5bc5c14bdb6c250e54f2b969fa82aef69457b619f7db99197fb8d"
+  },
+  {
+    "type": 1797309683,
+    "group": 1879048192,
+    "instance": "5F9558754179F850",
+    "file": "a_arcana_tragicClown_weep_x.clip.bin",
+    "sha256": "3bb0a0c07bdcf333c43404521ecb2bc822e95868eb76784c74fa134c2c047d51"
+  },
+  {
+    "type": 1797309683,
+    "group": 1879048192,
+    "instance": "535C6558865D180E",
+    "file": "a_arcana_tragicClown_sigh_x.clip.bin",
+    "sha256": "ee4f88b6fcec8d9665d3b8530b73d3600678788aee384a2f7771db22e2bb360c"
+  },
+  {
+    "type": 1797309683,
+    "group": 1879048192,
+    "instance": "2B6777FDB04B6242",
+    "file": "a_arcana_tragicClown_spellFadeIn_x.clip.bin",
+    "sha256": "2848c8c3e2a3a50e7b798f2e94916118f8c39ecb19fc4bdd47cfd086d6d0d644"
+  },
+  {
+    "type": 1797309683,
+    "group": 1879048192,
+    "instance": "3B9399DD1AB636DF",
+    "file": "a_arcana_tragicClown_spellFadeOut_x.clip.bin",
+    "sha256": "796a8beee40c9de4bfe39932375ee12549c831ef9c5735731c7fc5b607a631cb"
+  }
+]

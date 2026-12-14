@@ -1,9 +1,10 @@
-using System;
-using System.Globalization;
-using Sims3.SimIFace;
-
-namespace SupernaturalExpanded.Journal
+namespace Arcana
 {
+    using global::System;
+    using global::System.Globalization;
+    using global::System.Text;
+    using global::Sims3.SimIFace;
+
     internal static class JournalText
     {
         private const string MissingKey = "Arcana.Common.TextUnavailable";
@@ -33,6 +34,18 @@ namespace SupernaturalExpanded.Journal
             {
                 return string.Format(CultureInfo.CurrentCulture, English(key), values);
             }
+        }
+    }
+
+    internal static class NativeText
+    {
+        internal static string Normalize(string value)
+        {
+            StringBuilder result = new StringBuilder();
+            if (value != null)
+                foreach (char character in value)
+                    if (char.IsLetterOrDigit(character)) result.Append(char.ToLowerInvariant(character));
+            return result.ToString();
         }
     }
 
@@ -66,11 +79,7 @@ namespace SupernaturalExpanded.Journal
             }
 
             long tenths = AbsoluteTenths(percent);
-            string number = (tenths / 10).ToString(CultureInfo.InvariantCulture);
-            if (tenths % 10 != 0)
-            {
-                number += "." + (tenths % 10).ToString(CultureInfo.InvariantCulture);
-            }
+            string number = (tenths / 10m).ToString("0.#", CultureInfo.CurrentCulture);
 
             if (signed)
             {

@@ -23,17 +23,17 @@ for component in ('Packaging', 'Resources', 'Dependencies', 'UI', 'Localization'
 
 from arcana_packaging import Key, LAYO, S3SA, STBL, XML, fnv64, index, read, write
 from arcana_resources import IMAGE, TREES, icons, replacement_payloads, thumbnail_payloads
-from arcana_dependencies import REQUIRED, prepare_references, validated_references, validate_fairy_native_contract
-from arcana_ui import generate_hud_keys, hud_resources, status_resources, life_state_resources, action_resources, layouts, ui_image_resources
+from arcana_dependencies import REQUIRED, prepare_references, validated_references, validate_fairy_native_contract, module_name, read_types
+from arcana_ui import generate_hud_keys, hud_resources, status_resources, life_state_resources, action_resources, layouts, ui_image_resources, clown_icons, enchantment_moodlet_icons
 from arcana_localization import generate_english, read_table, locale_resources
 from arcana_objects import station_resources, grimoire_object_resources
-from arcana_animations import fairy_resources, grimoire_animation_resources, check_no_overrides
+from arcana_animations import fairy_resources, enchantment_resources, grimoire_animation_resources, check_no_overrides
 
 PROJECT = Path(__file__).resolve().parents[2]
 PACKAGE = "Arcana - An Occult Overhaul.package"
 DLL = "Arcana - An Occult Overhaul.dll"
 
-ASSEMBLY = "SupernaturalExpanded.Journal"
+ASSEMBLY = "Arcana"
 BOOTSTRAP = ASSEMBLY + ".JournalBootstrap"
 ASSEMBLY_KEY = Key(S3SA, 0, fnv64(ASSEMBLY))
 TUNING_KEY = Key(XML, 0, fnv64(BOOTSTRAP))
@@ -52,8 +52,14 @@ def validate_dll(data):
         raise ValueError("Expected a 32-bit Windows game assembly")
     cli_rva, = struct.unpack_from("<I", data, pe + 24 + 96 + 14 * 8)
     metadata = data.find(b"BSJB")
-    if not cli_rva or metadata < 0 or b"SupernaturalExpanded.Journal" not in data:
-        raise ValueError("Expected the compiled SupernaturalExpanded.Journal managed assembly")
+    if not cli_rva or metadata < 0:
+        raise ValueError("Expected the compiled Arcana managed assembly")
+    if module_name(data) != ASSEMBLY + ".dll":
+        raise ValueError("Expected the compiled " + ASSEMBLY + ".dll module; run a fresh build")
+    types = read_types(data)
+    if not any(namespace + "." + name == BOOTSTRAP and "kInstantiator" in info.fields
+               for (namespace, name, _), info in types.items()):
+        raise ValueError("Missing " + BOOTSTRAP + ".kInstantiator; run a fresh build")
     version_length, = struct.unpack_from("<I", data, metadata + 12)
     version = data[metadata + 16:metadata + 16 + version_length].rstrip(b"\0")
     if version != b"v2.0.50727":
@@ -122,6 +128,9 @@ def content_resources():
                      for typ, group, instance, data in replacement_payloads() + thumbnail_payloads())
     resources.extend(station_resources())
     resources.extend(fairy_resources())
+    resources.extend(enchantment_resources())
+    resources.extend(clown_icons())
+    resources.extend(enchantment_moodlet_icons())
     resources.extend(grimoire_object_resources())
     resources.extend(grimoire_animation_resources())
     check_no_overrides(resources)
@@ -134,8 +143,9 @@ def package(dll_path, package_path):
     dll = Path(dll_path).read_bytes()
     tuning = TUNING.read_bytes()
     validate_dll(dll)
-    if any(name in dll for name in (b"EnchantmentIngredientCheat", b"EnchantmentTrinketCheat", b"TrinketCatalogData")):
-        raise ValueError("Pre-split DLL contains development cheats. Run a fresh build.")
+    if any(name in dll for name in (b"EnchantmentIngredientCheat", b"EnchantmentTrinketCheat", b"TrinketCatalogData",
+                                    b"GrimoireDiagnostics", b"EnchantTrace", b"DebugVisit", b"DebugDismiss", b"DebugStatus")):
+        raise ValueError("Development commands or diagnostics found in the release DLL. Rebuild from release sources.")
     validate_tuning(tuning)
     resources = [(ASSEMBLY_KEY, script_resource(dll)), (TUNING_KEY, tuning)] + content_resources()
     package_path = Path(package_path)

@@ -1,18 +1,56 @@
-using System;
-using System.Collections.Generic;
-using System.Reflection;
-using Sims3.Gameplay.ActorSystems;
-using Sims3.Gameplay.Actors;
-using Sims3.Gameplay.Autonomy;
-using Sims3.Gameplay.CAS;
-using Sims3.Gameplay.Core;
-using Sims3.Gameplay.Interactions;
-using Sims3.Gameplay.Socializing;
-using Sims3.Gameplay.Utilities;
-using Sims3.SimIFace;
-
-namespace SupernaturalExpanded.Journal
+namespace Arcana
 {
+    using global::System;
+    using global::System.Collections.Generic;
+    using global::System.Reflection;
+    using global::Sims3.Gameplay.ActorSystems;
+    using global::Sims3.Gameplay.Actors;
+    using global::Sims3.Gameplay.Autonomy;
+    using global::Sims3.Gameplay.CAS;
+    using global::Sims3.Gameplay.Core;
+    using global::Sims3.Gameplay.Interactions;
+    using global::Sims3.Gameplay.Socializing;
+    using global::Sims3.Gameplay.Utilities;
+    using global::Sims3.SimIFace;
+
+    internal static class GenieRanks
+    {
+        private const string Placeholder = "{Name}";
+        private static readonly string[] Full =
+        {
+            "Arcana.Genie.Rank.Full.UnChained", "Arcana.Genie.Rank.Full.Awakened", "Arcana.Genie.Rank.Full.Ascendant",
+            "Arcana.Genie.Rank.Full.Transcendent", "Arcana.Genie.Rank.Full.Almighty"
+        };
+        private static readonly string[] Descriptions =
+        {
+            "Arcana.Genie.Rank.Description.UnChained", "Arcana.Genie.Rank.Description.Awakened", "Arcana.Genie.Rank.Description.Ascendant",
+            "Arcana.Genie.Rank.Description.Transcendent", "Arcana.Genie.Rank.Description.Almighty"
+        };
+
+        internal static bool TryRead(SimDescription sim, out Rank rank)
+        {
+            GenieMagicSkill skill = GeniePower.Read(sim, false);
+            rank = skill == null ? Rank.Novice : CastingRules.RankForSkill(skill.SkillLevel);
+            return skill != null;
+        }
+
+        internal static string FullName(Rank rank)
+        {
+            return JournalText.Get(Full[Index(rank)]);
+        }
+
+        internal static string Description(Rank rank, string firstName)
+        {
+            string name = string.IsNullOrEmpty(firstName) ? JournalText.Get("Arcana.Common.ThisSim") : firstName;
+            return JournalText.Get(Descriptions[Index(rank)]).Replace(Placeholder, name);
+        }
+
+        private static int Index(Rank rank)
+        {
+            return Math.Max(0, Math.Min(Full.Length - 1, (int)rank));
+        }
+    }
+
     internal static class GenieTree
     {
         internal const uint Unbound = 0xFFC23B3B;
@@ -147,10 +185,7 @@ namespace SupernaturalExpanded.Journal
         }
 
         private static Perk Power(string key, Rank rank, float lane, string name, params int[] costs)
-        {
-            int column = (int)Math.Floor(lane);
-            return new Perk(key, rank, column, lane - column, name, costs);
-        }
+        { return Perk.AtLane(key, rank, lane, name, costs); }
     }
 
     internal static class GeniePerkBenefits
@@ -251,7 +286,7 @@ namespace SupernaturalExpanded.Journal
 
         internal static PerkRecord Committed(SimDescription sim)
         {
-            return sim == null ? null : GenieProgressStore.Ledger.ReadCommitted(sim.SimDescriptionId);
+            return sim == null ? null : GenieProgressStore.Ledger.ReadCommitted(sim);
         }
 
         internal static bool Owns(SimDescription sim, string key)
@@ -329,8 +364,13 @@ namespace SupernaturalExpanded.Journal
         internal static void AfterBacklash(Sim caster)
         {
             if (caster == null || caster.SimDescription == null) return;
-            if (struck == null) struck = new Dictionary<ulong, long>();
-            struck[caster.SimDescription.SimDescriptionId] = SimClock.CurrentTicks + SimClock.ConvertToTicks(2f, TimeUnit.Minutes);
+            if (struck == null) struck = WorldStateOwnership.Own("struck", new Dictionary<ulong, long>());
+            long now = SimClock.CurrentTicks;
+            List<ulong> expired = new List<ulong>();
+            foreach (KeyValuePair<ulong, long> pair in struck)
+                if (pair.Value <= now) expired.Add(pair.Key);
+            foreach (ulong id in expired) struck.Remove(id);
+            struck[caster.SimDescription.SimDescriptionId] = now + SimClock.ConvertToTicks(2f, TimeUnit.Minutes);
         }
 
         internal static void Return(Sim caster, CastingRules rules, float spent)
@@ -365,6 +405,8 @@ namespace SupernaturalExpanded.Journal
             return true;
         }
 
+        internal static void ReconcileWorld(bool transitioning) { WorldStateOwnership.Reconcile("struck", ref struck, transitioning); }
+
         internal static void Clear()
         {
             struck = null;
@@ -396,7 +438,7 @@ namespace SupernaturalExpanded.Journal
                 return;
             }
             if (!succeeded) return;
-            if (streaks == null) streaks = new Dictionary<ulong, List<long>>();
+            if (streaks == null) streaks = WorldStateOwnership.Own("streaks", new Dictionary<ulong, List<long>>());
             List<long> ends;
             if (!streaks.TryGetValue(id, out ends))
             {
@@ -406,6 +448,8 @@ namespace SupernaturalExpanded.Journal
             ends.Add(SimClock.CurrentTicks + SimClock.ConvertToTicks(1f, TimeUnit.Hours));
             if (ends.Count > CastingRules.RisingTideMostStacks) ends.RemoveAt(0);
         }
+
+        internal static void ReconcileWorld(bool transitioning) { WorldStateOwnership.Reconcile("streaks", ref streaks, transitioning); }
 
         internal static void Clear()
         {
@@ -430,7 +474,6 @@ namespace SupernaturalExpanded.Journal
 
         public sealed class Definition : ImmediateInteractionDefinition<Sim, Sim, DelicateCasting>, Sims3.Gameplay.Interactions.IHasTraitIcon, Sims3.Gameplay.Interactions.IHasMenuPathIcon
         {
-
             public Sims3.SimIFace.ResourceKey GetTraitIcon(Sims3.Gameplay.Actors.Sim sim, Sims3.Gameplay.Abstracts.GameObject target) { return OccultActionIcons.For(sim); }
             public Sims3.SimIFace.ResourceKey GetPathIcon(Sims3.Gameplay.Actors.Sim sim, Sims3.Gameplay.Abstracts.GameObject target) { return OccultActionIcons.For(sim); }
 

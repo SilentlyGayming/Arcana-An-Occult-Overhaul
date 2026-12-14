@@ -1,8 +1,13 @@
-namespace SupernaturalExpanded.Journal
+namespace Arcana
 {
     using global::System;
+    using global::System.Collections.Generic;
+    using global::Sims3.Gameplay;
+    using global::Sims3.Gameplay.Actors;
+    using global::Sims3.Gameplay.CAS;
     using global::Sims3.SimIFace;
     using global::Sims3.UI;
+    using global::Sims3.UI.Hud;
 
     internal sealed class OverviewPage
     {
@@ -302,15 +307,6 @@ namespace SupernaturalExpanded.Journal
             }
         }
     }
-}
-
-namespace SupernaturalExpanded.Journal
-{
-    using global::System;
-    using global::System.Collections.Generic;
-    using global::Sims3.SimIFace;
-    using global::Sims3.UI.Hud;
-    using global::Sims3.UI;
 
     internal sealed class OverviewTip
     {
@@ -332,30 +328,30 @@ namespace SupernaturalExpanded.Journal
             Modifiers = modifiers;
         }
 
-        internal static bool Same(OverviewTip a, OverviewTip b)
+        internal static bool Same(OverviewTip first, OverviewTip second)
         {
-            if (a == null || b == null)
+            if (first == null || second == null)
             {
-                return a == b;
+                return first == second;
             }
-            if (a.Title != b.Title || a.Tagline != b.Tagline || a.Body != b.Body)
+            if (first.Title != second.Title || first.Tagline != second.Tagline || first.Body != second.Body)
             {
                 return false;
             }
-            if (a.Modifiers == null || b.Modifiers == null)
+            if (first.Modifiers == null || second.Modifiers == null)
             {
-                return a.Modifiers == b.Modifiers;
+                return first.Modifiers == second.Modifiers;
             }
-            if (a.Modifiers.Length != b.Modifiers.Length)
+            if (first.Modifiers.Length != second.Modifiers.Length)
             {
                 return false;
             }
-            for (int i = 0; i < a.Modifiers.Length; i++)
+            for (int i = 0; i < first.Modifiers.Length; i++)
             {
-                if (a.Modifiers[i].Text != b.Modifiers[i].Text || a.Modifiers[i].Positive != b.Modifiers[i].Positive ||
-                    a.Modifiers[i].Neutral != b.Modifiers[i].Neutral || a.Modifiers[i].Nested != b.Modifiers[i].Nested ||
-                    a.Modifiers[i].Section != b.Modifiers[i].Section || a.Modifiers[i].IndentLevel != b.Modifiers[i].IndentLevel ||
-                    a.Modifiers[i].AlignWithPreviousValue != b.Modifiers[i].AlignWithPreviousValue)
+                if (first.Modifiers[i].Text != second.Modifiers[i].Text || first.Modifiers[i].Positive != second.Modifiers[i].Positive ||
+                    first.Modifiers[i].Neutral != second.Modifiers[i].Neutral || first.Modifiers[i].Nested != second.Modifiers[i].Nested ||
+                    first.Modifiers[i].Section != second.Modifiers[i].Section || first.Modifiers[i].IndentLevel != second.Modifiers[i].IndentLevel ||
+                    first.Modifiers[i].AlignWithPreviousValue != second.Modifiers[i].AlignWithPreviousValue)
                 {
                     return false;
                 }
@@ -553,7 +549,7 @@ namespace SupernaturalExpanded.Journal
             public void Fill(OverviewContext context, OverviewData data)
             {
                 AddKnowledge(context, data);
-                PerkRecord perks = FairyProgressStore.Ledger.ReadCommitted(context.Identity.SimDescriptionId);
+                PerkRecord perks = FairyProgressStore.Ledger.ReadCommitted(context.Identity.Description);
                 int capacity = FairyEnchantments.Capacity(perks);
                 string limit = capacity < 0 ? JournalText.Get("Arcana.Journal.Overview.Enchantments.Unlimited") : capacity.ToString();
                 string title = JournalText.Get("Arcana.Journal.Overview.Attributes.ActiveEnchantments");
@@ -679,14 +675,6 @@ namespace SupernaturalExpanded.Journal
             return OccultMeter.MeterIcon(primary) ?? skill;
         }
     }
-}
-
-namespace SupernaturalExpanded.Journal
-{
-    using global::System;
-    using global::System.Collections.Generic;
-    using global::Sims3.SimIFace;
-    using global::Sims3.UI;
 
     internal sealed class OverviewList
     {
@@ -839,9 +827,9 @@ namespace SupernaturalExpanded.Journal
             }
             for (int i = 0; i < count; i++)
             {
-                OverviewRow a = rows[i];
-                OverviewRow b = incoming[i];
-                if (a.Icon != b.Icon || a.Name != b.Name || a.Detail != b.Detail || a.Value != b.Value || !OverviewTip.Same(a.Tip, b.Tip))
+                OverviewRow first = rows[i];
+                OverviewRow second = incoming[i];
+                if (first.Icon != second.Icon || first.Name != second.Name || first.Detail != second.Detail || first.Value != second.Value || !OverviewTip.Same(first.Tip, second.Tip))
                 {
                     return false;
                 }
@@ -1173,6 +1161,245 @@ namespace SupernaturalExpanded.Journal
         internal void Release()
         {
             EndDrag();
+        }
+    }
+
+    internal sealed class SimIdentity
+    {
+        internal readonly ObjectGuid Id;
+        internal readonly string Name;
+        internal readonly string LifeState;
+        internal readonly OccultTypes Occults;
+        internal readonly int Mood;
+        internal readonly SimDescription Description;
+        internal readonly ulong SimDescriptionId;
+
+        private SimIdentity(ObjectGuid id, string name, string lifeState, OccultTypes occults, int mood,
+            SimDescription description)
+        {
+            Id = id;
+            Name = name;
+            LifeState = lifeState;
+            Occults = occults;
+            Mood = mood;
+            Description = description;
+            SimDescriptionId = description == null ? 0UL : description.SimDescriptionId;
+        }
+
+        internal string FirstName
+        {
+            get
+            {
+                int space = Name.IndexOf(' ');
+                return space > 0 ? Name.Substring(0, space) : Name;
+            }
+        }
+
+        internal static SimIdentity Read(IHudModel model)
+        {
+            SimInfo info = model == null ? null : model.GetCurrentSimInfo();
+            if (info == null || !info.mGuid.IsValid)
+            {
+                return null;
+            }
+
+            Sim sim = GlobalFunctions.ConvertGuidToObject<Sim>(info.mGuid);
+            OccultTypes types = OccultsOf(info, sim);
+            if (types == OccultTypes.None)
+            {
+                return null;
+            }
+
+            SimDescription description = ReadDescription(model, info, sim);
+            string name = info.mName;
+            if (string.IsNullOrEmpty(name) && sim != null)
+            {
+                name = sim.FullName;
+            }
+            return new SimIdentity(info.mGuid, name ?? JournalText.Get("Arcana.Common.SelectedSim"),
+                LifeStateName(types), types, Math.Max(0, (int)info.mMood), description);
+        }
+
+        private static SimDescription ReadDescription(IHudModel model, SimInfo info, Sim sim)
+        {
+            if (sim != null && sim.SimDescription != null)
+            {
+                return sim.SimDescription;
+            }
+            if (info.UninstantiatedButInHousehold && info.UninstantiatedSimDescriptionId != 0UL)
+            {
+                return SimDescription.Find(info.UninstantiatedSimDescriptionId);
+            }
+
+            SimDescription selected = model.GetSimDescription() as SimDescription;
+            Sim actor = selected == null ? null : selected.CreatedSim;
+            return actor != null && actor.ObjectId == info.mGuid ? selected : null;
+        }
+
+        internal static OccultTypes ReadOccults(IHudModel model, out ObjectGuid id)
+        {
+            SimInfo info = model == null ? null : model.GetCurrentSimInfo();
+            if (info == null || !info.mGuid.IsValid)
+            {
+                id = default(ObjectGuid);
+                return OccultTypes.None;
+            }
+
+            id = info.mGuid;
+            return OccultsOf(info, GlobalFunctions.ConvertGuidToObject<Sim>(info.mGuid));
+        }
+
+        private static OccultTypes OccultsOf(SimInfo info, Sim sim)
+        {
+            OccultTypes types = info.OccultInfo == null ? OccultTypes.None : info.OccultInfo.OccultType;
+            if (sim != null)
+            {
+                if (sim.OccultManager != null)
+                {
+                    types |= sim.OccultManager.CurrentOccultTypes;
+                }
+                if (sim.SimDescription != null && sim.SimDescription.IsGhost)
+                {
+                    types |= OccultTypes.Ghost;
+                }
+            }
+            return types & OccultAssetData.SupportedTypes;
+        }
+
+        private static string LifeStateName(OccultTypes types)
+        {
+            List<string> names = new List<string>();
+            OccultTypes remaining = types;
+            foreach (OccultTypes type in Enum.GetValues(typeof(OccultTypes)))
+            {
+                if (type == OccultTypes.None || (remaining & type) != type)
+                {
+                    continue;
+                }
+                remaining &= ~type;
+                names.Add(LifeStateNames.For(type));
+            }
+
+            return string.Join(JournalText.Get("Arcana.LifeState.Separator"), names.ToArray());
+        }
+
+        internal UIImage Portrait(IHudModel model)
+        {
+            ThumbnailKey key = model.GetThumbnailForGameObject(Id, ThumbnailSize.Large, Mood);
+            return UIManager.GetThumbnailImage(key);
+        }
+    }
+
+    internal static class OccultRankLabel
+    {
+        internal static string FirstRankKey(OccultTypes primary)
+        {
+            switch (primary)
+            {
+                case OccultTypes.Witch: return "Uninitiated";
+                case OccultTypes.Genie: return "Dormant";
+                case OccultTypes.Fairy: return "Budding";
+                default: return null;
+            }
+        }
+
+        internal static string FirstRank(OccultTypes primary)
+        {
+            string key = FirstRankKey(primary);
+            return key == null ? "" : JournalText.Get("Arcana." + LifeStateKey(primary) + ".Rank.Full." + key);
+        }
+
+        internal static string FirstRankDescription(OccultTypes primary, string firstName)
+        {
+            string key = FirstRankKey(primary);
+            if (key == null) return "";
+            string name = string.IsNullOrEmpty(firstName) ? JournalText.Get("Arcana.Common.ThisSim") : firstName;
+            return JournalText.Get("Arcana." + LifeStateKey(primary) + ".Rank.Description." + key).Replace("{Name}", name);
+        }
+
+        private static string LifeStateKey(OccultTypes primary)
+        {
+            return primary == OccultTypes.Witch ? "Witch" : primary == OccultTypes.Genie ? "Genie" : "Fairy";
+        }
+
+        internal static string Rank(SimIdentity identity, PowerSelection witchProgress)
+        {
+            OccultTypes primary = OccultAssetData.Primary(identity.Occults);
+            global::Arcana.Rank genieRank;
+            if (primary == OccultTypes.Genie && GenieRanks.TryRead(identity.Description, out genieRank))
+            {
+                return GenieRanks.FullName(genieRank);
+            }
+            global::Arcana.Rank fairyRank;
+            if (primary == OccultTypes.Fairy && FairyRankReader.TryRead(identity.Description, out fairyRank))
+            {
+                return FairyRanks.FullName(fairyRank);
+            }
+            if (primary == OccultTypes.Witch && witchProgress != null && witchProgress.Available)
+            {
+                return WitchTree.Tree.RankLabel((int)witchProgress.Rank);
+            }
+            return "";
+        }
+
+        internal static string For(SimIdentity identity, PowerSelection witchProgress)
+        {
+            OccultTypes primary = OccultAssetData.Primary(identity.Occults);
+            string rank = Rank(identity, witchProgress);
+            if (rank.Length == 0) rank = FirstRank(primary);
+            string lifeState = LifeStateNames.For(primary);
+            return rank.Length == 0 ? lifeState : JournalText.Format("Arcana.Common.WithQualifier", lifeState, rank);
+        }
+    }
+
+    internal static class LifeStateNames
+    {
+        internal static string For(OccultTypes state)
+        {
+            switch (state)
+            {
+                case OccultTypes.Vampire: return JournalText.Get("Arcana.LifeState.Name.Vampire");
+                case OccultTypes.Genie: return JournalText.Get("Arcana.LifeState.Name.Genie");
+                case OccultTypes.Werewolf: return JournalText.Get("Arcana.LifeState.Name.Werewolf");
+                case OccultTypes.Ghost: return JournalText.Get("Arcana.LifeState.Name.Ghost");
+                case OccultTypes.Fairy: return JournalText.Get("Arcana.LifeState.Name.Fairy");
+                case OccultTypes.Witch: return JournalText.Get("Arcana.LifeState.Name.Witch");
+                case OccultTypes.Mermaid: return JournalText.Get("Arcana.LifeState.Name.Mermaid");
+                default: return "";
+            }
+        }
+    }
+
+    internal static class LifeStateDescriptions
+    {
+        private static readonly OccultTypes[] States =
+        {
+            OccultTypes.Vampire, OccultTypes.Witch, OccultTypes.Werewolf, OccultTypes.Fairy,
+            OccultTypes.Genie, OccultTypes.Ghost, OccultTypes.Mermaid
+        };
+
+        private static readonly string[] Descriptions =
+        {
+            "Arcana.LifeState.Description.Vampire",
+            "Arcana.LifeState.Description.Witch",
+            "Arcana.LifeState.Description.Werewolf",
+            "Arcana.LifeState.Description.Fairy",
+            "Arcana.LifeState.Description.Genie",
+            "Arcana.LifeState.Description.Ghost",
+            "Arcana.LifeState.Description.Mermaid"
+        };
+
+        internal static string For(SimIdentity identity)
+        {
+            for (int i = 0; i < States.Length; i++)
+            {
+                if ((identity.Occults & States[i]) != OccultTypes.None)
+                {
+                    return JournalText.Get(Descriptions[i]);
+                }
+            }
+
+            return "";
         }
     }
 }

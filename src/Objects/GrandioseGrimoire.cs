@@ -1,18 +1,17 @@
 namespace Sims3.Gameplay.Objects.Arcana
 {
     using global::System;
-    using global::Sims3.Gameplay;
+    using global::Arcana;
     using global::Sims3.Gameplay.Abstracts;
     using global::Sims3.Gameplay.Actors;
+    using global::Sims3.Gameplay.Autonomy;
     using global::Sims3.Gameplay.CAS;
     using global::Sims3.Gameplay.Core;
-    using global::Sims3.Gameplay.Autonomy;
     using global::Sims3.Gameplay.Interactions;
     using global::Sims3.Gameplay.ObjectComponents;
     using global::Sims3.Gameplay.Objects.Decorations.Mimics;
     using global::Sims3.Gameplay.Utilities;
     using global::Sims3.SimIFace;
-    using global::SupernaturalExpanded.Journal;
 
     [Persistable]
     public class GrandioseGrimoire : SculptureFloorModern
@@ -23,47 +22,138 @@ namespace Sims3.Gameplay.Objects.Arcana
         internal void LightStudyCandle()
         {
             if (mStudyCandle != null || HasBeenDestroyed) return;
-            mStudyCandle = VisualEffect.Create("ep7CandleStationStart_main");
-            if (mStudyCandle != null) { mStudyCandle.ParentTo(this, Slot.FXJoint_0); mStudyCandle.Start(); }
+            VisualEffect candle = null;
+            bool startAttempted = false;
+            try
+            {
+                candle = VisualEffect.Create("ep7CandleStationStart_main");
+                if (candle == null) { CandleFailure("create"); return; }
+                bool attached = candle.ParentTo(this, Slot.FXJoint_0);
+                if (!attached) { CandleFailure("attach"); return; }
+                startAttempted = true;
+                bool started = candle.Start();
+                if (!started) { CandleFailure("start"); return; }
+
+                mStudyCandle = candle;
+                candle = null;
+            }
+            catch (ResetException) { throw; }
+            catch (Exception error) { JournalBootstrap.ReportOnce("Grimoire candle start", error); }
+            finally { ReleaseCandleEffect(candle, startAttempted); }
+        }
+        private static void CandleFailure(string stage)
+        {
+            JournalBootstrap.ReportOnce("Grimoire candle " + stage,
+                new InvalidOperationException("Native candle effect operation did not succeed: " + stage));
+        }
+        // Always dispose the effect, even when stopping it fails or resets the Sim.
+        private static bool ReleaseCandleEffect(VisualEffect effect, bool stop)
+        {
+            if (effect == null) return false;
+            bool released = true;
+            try
+            {
+                if (stop)
+                {
+                    if (!effect.Stop(VisualEffect.TransitionType.SoftTransition)) { released = false; CandleFailure("stop"); }
+                }
+            }
+            catch (ResetException) { throw; }
+            catch (Exception error) { released = false; JournalBootstrap.ReportOnce("Grimoire candle stop", error); }
+            finally
+            {
+                try { effect.Dispose(); }
+                catch (ResetException) { throw; }
+                catch (Exception error) { released = false; JournalBootstrap.ReportOnce("Grimoire candle dispose", error); }
+            }
+            return released;
         }
         internal void ExtinguishStudyCandle() { StopStudyCandle(true); }
         private void StopStudyCandle(bool smoke)
         {
-            VisualEffect candle = mStudyCandle; mStudyCandle = null;
-            if (candle == null) return;
-            try { candle.Stop(VisualEffect.TransitionType.SoftTransition); }
-            finally { candle.Dispose(); }
-            if (smoke && !HasBeenDestroyed) VisualEffect.FireOneShotEffect("ep7CandleStationStop_main", this, Slot.FXJoint_0, VisualEffect.TransitionType.SoftTransition);
+            VisualEffect candle = mStudyCandle;
+            mStudyCandle = null;
+
+            if (ReleaseCandleEffect(candle, true) && smoke && !HasBeenDestroyed && InWorld && !InInventory)
+                EmitCandleSmoke();
+        }
+        private void EmitCandleSmoke()
+        {
+            VisualEffect effect = null;
+            bool startAttempted = false;
+            try
+            {
+                effect = VisualEffect.Create("ep7CandleStationStop_main");
+                if (effect == null) { CandleFailure("smoke create"); return; }
+                bool attached = effect.ParentTo(this, Slot.FXJoint_0);
+                if (!attached) { CandleFailure("smoke attach"); return; }
+                // Use the native one-shot smoke transition and check that it starts before handing it
+                // to the engine.
+                startAttempted = true;
+                bool started = effect.Start(VisualEffect.TransitionType.HardTransition, false);
+                if (!started) { CandleFailure("smoke start"); return; }
+                effect.SetAutoDestroy(true);
+                effect = null;
+            }
+            catch (ResetException) { throw; }
+            catch (Exception error) { JournalBootstrap.ReportOnce("Grimoire candle smoke", error); }
+            finally { ReleaseCandleEffect(effect, startAttempted); }
         }
         public override void Dispose()
         {
             try { StopStudyCandle(false); }
             finally { base.Dispose(); }
         }
-        internal const string Examine="examine", StudyStart="study_start", StudyLoop1="study_loop01", StudyLoop2="study_loop02", StudyStop="study_stop";
+
         public override void OnStartup()
         {
             base.OnStartup();
             SetGeometryState("pageOn"); // A save made during a hidden reset must not load with its page missing.
-            // Same native item component used by portable magical objects. Native
-            // hand-tool home-lot, reference-list and in-use guards remain in force.
+            // The native item component keeps inventory and dragging checks intact.
             if (ItemComp == null) AddComponent<ItemComponent>(new object[] { ItemComponent.SimInventoryItem });
             RemoveAllInteractions();
             AddInteraction(ExamineGrimoire.Singleton);
             AddInteraction(ClaimGrimoire.Singleton);
+            AddInteraction(UnclaimGrimoire.Singleton);
+            if (ItemComp != null && !EnchantObject.Has(ItemComp.InteractionsInventory, UnclaimGrimoire.Singleton))
+                AddInventoryInteraction(UnclaimGrimoire.Singleton);
             AddInteraction(OpenOwnedGrimoire.Singleton);
             AddInteraction(StudyOwnedGrimoire.Singleton);
             AddInteraction(ResearchOwnedGrimoire.Singleton);
         }
         public override bool IsLiveDraggingEnabled() { return !InUse; }
+
+        public override bool CanBeSold() { return Unclaimed && base.CanBeSold(); }
         internal bool Eligible(Sim actor) { return SpellStudy.TrackFor(actor)!=null; }
         internal bool Unclaimed { get { return mOwnerId==0; } }
         internal bool Owns(Sim actor) { return actor!=null && actor.SimDescription!=null && mOwnerId!=0 && actor.SimDescription.SimDescriptionId==mOwnerId; }
         internal bool CanUse(Sim actor) { return Eligible(actor) && (Unclaimed || Owns(actor)); }
         internal bool Claim(Sim actor)
         {
-            if (!Unclaimed || !Eligible(actor) || actor.SimDescription==null) return false;
+            return Claim(actor, false);
+        }
+        // Starting inventory is imported before native occult restoration finishes.
+        // Only provisioning may use EA's imported hidden occult identity here.
+        internal bool Claim(Sim actor, bool starting)
+        {
+            if (!Unclaimed || actor == null || actor.SimDescription == null
+                || !(Eligible(actor) || (starting && GrimoireSupply.HasStartingCasterIdentity(actor)))) return false;
             mOwnerId=actor.SimDescription.SimDescriptionId; mOwnerName=actor.SimDescription.FirstName; return true;
+        }
+        // Ownership, rather than occult eligibility, controls relinquishment. A Sim
+        // who lost their occult status can still release their own book.
+        internal bool CanUnclaim(Sim actor)
+        {
+            return Owns(actor) && !HasBeenDestroyed && !InUse
+                && (InInventory ? actor.Inventory != null && actor.Inventory.Contains(this) : InWorld);
+        }
+        internal bool Unclaim(Sim actor)
+        {
+            if (!CanUnclaim(actor)) return false;
+            mOwnerId = 0;
+            mOwnerName = null;
+
+            return true;
         }
         public override string GetLocalizedName()
         {
@@ -73,8 +163,7 @@ namespace Sims3.Gameplay.Objects.Arcana
             return JournalText.Format("Arcana.Grimoire.OwnedName", string.IsNullOrEmpty(mOwnerName)?JournalText.Get("Arcana.Grimoire.UnknownOwner"):mOwnerName);
         }
         public override string ToTooltipString() { return GetLocalizedName(); }
-        // GameObject.CreateTooltip only fires the hover trigger and returns null, so objects show no hover name
-        // unless they build one (as cars and Sims do). The overrides above alone never reach the screen.
+        // The native hover trigger returns no tooltip; the Grimoire supplies its own.
         public override Sims3.UI.Tooltip CreateTooltip(Vector2 mousePosition, Sims3.UI.WindowBase mousedOverWindow, ref Vector2 tooltipCoords)
         {
             base.CreateTooltip(mousePosition, mousedOverWindow, ref tooltipCoords);
@@ -83,22 +172,24 @@ namespace Sims3.Gameplay.Objects.Arcana
         }
         internal void StopBook()
         {
-            if (!HasBeenDestroyed) { Animation.StopAllAnimation(ObjectId); ResetBindPose(); SetGeometryState("pageOn"); }
-            ExtinguishStudyCandle();
+            try
+            {
+                if (!HasBeenDestroyed) { Animation.StopAllAnimation(ObjectId); ResetBindPose(); SetGeometryState("pageOn"); }
+            }
+            // Normal completion/cancellation emits smoke at FinishMachine. Emergency cleanup
+            // only stops/disposes the effect, even if animation or geometry reset fails.
+            finally { StopStudyCandle(false); }
         }
         internal static bool Available(Sim actor,GrandioseGrimoire target)
         { return actor!=null && target!=null && !target.HasBeenDestroyed && target.InWorld && !target.InInventory && (!target.InUse || target.IsActorUsingMe(actor)); }
         internal static bool Approach(Sim actor,GrandioseGrimoire target)
         { return actor.RouteToSlot(target,Slot.RoutingSlot_0); }
     }
+
     public abstract class GrimoireInteraction : Interaction<Sim,GrandioseGrimoire>
     {
-        // Script event in the reading beat (study_read, frame 6): the Sim has settled into the reading pose.
         private const uint ReadingSettled = 0x7201;
-        // Every state of the machine, for the temporary GrimoireAnimLog diagnostics (state-entered events).
-        private static readonly string[] States = { "Enter", "Examine", "StudyStart", "Study", "StudyLoop1", "StudyLoop1b",
-            "StudyLoop1c", "StudyLoop2", "StudyLoop2b", "StudyLoop2c", "StudyReturn2a", "StudyReturn2b", "Reading",
-            "StudyStop", "Exit" };
+
         // Open Grimoire opens the journal even if the event never arrives (simulated minutes in the loop).
         private const float ReadingFallbackMinutes = 4f;
         protected abstract int Mode { get; }
@@ -119,7 +210,6 @@ namespace Sims3.Gameplay.Objects.Arcana
             {
                 AcquireStateMachine("arcana_grandiosegrimoire");
                 SetActor("x",Actor);SetActor("arcanaGrimoire",Target);
-                Watch();
                 EnterState("x","Enter");machineReady=true;
                 bool result;
                 if (Mode==0)
@@ -144,7 +234,6 @@ namespace Sims3.Gameplay.Objects.Arcana
                         DoLoop(ExitReason.Default & ~ExitReason.MaxSkillPointsReached,new InsideLoopFunction(StudyLoop),mCurrentStateMachine);
                     }
                     else RunResearch();
-                    GrimoireDiagnostics.Log("loop ended");
                     result=Mode==2 || research.Discovered;
                 }
                 ReleaseTransient();
@@ -156,13 +245,14 @@ namespace Sims3.Gameplay.Objects.Arcana
                 try { ReleaseTransient(); }
                 finally
                 {
-                    try { Target.StopBook(); }
-                    finally { playing=false; StandardExit(); }
+                    playing=false;
+                    try { if (Target!=null) Target.StopBook(); }
+                    finally { StandardExit(); }
                 }
             }
         }
-        // Each finite pair has a public state. Explicitly request every segment rather than
-        // relying on the native graph to return from an internal random branch to its previous request.
+        // Request each finite animation segment explicitly so random native branches cannot strand the
+        // sequence.
         private static readonly string[][] ResearchVariants = {
             new string[] { "StudyLoop1", "StudyLoop1b", "StudyLoop1c" },
             new string[] { "StudyLoop2", "StudyLoop2b", "StudyLoop2c" }
@@ -172,8 +262,12 @@ namespace Sims3.Gameplay.Objects.Arcana
             return Actor==null || Actor.HasBeenDestroyed || !Allowed()
                 || Actor.HasExitReason(ExitReason.Default & ~ExitReason.MaxSkillPointsReached);
         }
-        private void HidePage(StateMachineClient client,IEvent evt) { if(Target!=null && !Target.HasBeenDestroyed) Target.SetGeometryState("pageOff"); }
-        private void ShowPage(StateMachineClient client,IEvent evt) { if(Target!=null && !Target.HasBeenDestroyed) Target.SetGeometryState("pageOn"); }
+        private bool OwnsPageCallback(StateMachineClient client)
+        { return playing && client != null && client == mCurrentStateMachine && Target != null && !Target.HasBeenDestroyed; }
+        private void HidePage(StateMachineClient client,IEvent evt)
+        { if (OwnsPageCallback(client) && !exited) { Target.SetGeometryState("pageOff"); } }
+        private void ShowPage(StateMachineClient client,IEvent evt)
+        { if (OwnsPageCallback(client)) { Target.SetGeometryState("pageOn"); } }
         private void RunResearch()
         {
             long start=SimClock.CurrentTicks;
@@ -182,7 +276,7 @@ namespace Sims3.Gameplay.Objects.Arcana
             {
                 Request("Study");
                 if (!AdvanceResearch(start)) break;
-                string[] variant=ResearchVariants[RandomUtil.GetInt(0, ResearchVariants.Length-1)];
+                string[] variant=RandomUtil.GetRandomObjectFromList<string[]>(ResearchVariants);
                 foreach (string segment in variant)
                 {
                     if (ResearchInterrupted()) return;
@@ -201,8 +295,8 @@ namespace Sims3.Gameplay.Objects.Arcana
             Actor.AddExitReason(ExitReason.Finished);
             return false;
         }
-        // Exit is reached through the internal StudyStop pair (book and Sim return together); Examine goes straight
-        // to Exit. Requested even after Cancel: only a reset or a deleted actor skips it.
+        // Request Exit after cancellation so both actors play StudyStop; resets and deleted actors
+        // skip it.
         private void FinishMachine()
         {
             if (!machineReady || exited || Target==null || Target.HasBeenDestroyed || Actor==null || Actor.HasBeenDestroyed) return;
@@ -214,28 +308,14 @@ namespace Sims3.Gameplay.Objects.Arcana
         }
         private void Request(string state)
         {
-            GrimoireDiagnostics.Log("request " + state);
             if (Mode>=3) mCurrentStateMachine.RequestState(true,"x",state);
             else AnimateSim(state);
-            GrimoireDiagnostics.Log("returned " + state);
         }
-        // Temporary diagnostics: native state-entered events and first/last-frame clip events of both actors.
-        private void Watch()
-        {
-            if (!GrimoireDiagnostics.Enabled || mCurrentStateMachine==null) return;
-            foreach (string name in States)
-            {
-                string state=name;
-                mCurrentStateMachine.AddPersistentStateEnteredEventHandler(state,delegate { GrimoireDiagnostics.Log("entered " + state); });
-            }
-            foreach (uint id in GrimoireDiagnostics.EventIds())
-                AddPersistentScriptEventHandler(id,GrimoireDiagnostics.OnClipEvent);
-        }
-        // Close button or Escape: end the loop on the next simulator tick so Study Stop starts at once.
+
         private void OnJournalClosed()
         {
-            GrimoireDiagnostics.Log("journal closed");
-            JournalBootstrap.RunLater(delegate { if (playing && Actor!=null && !Actor.HasBeenDestroyed) Actor.AddExitReason(ExitReason.Finished); });
+            GrimoireReadingSession current = reading;
+            JournalBootstrap.RunLater(delegate { if (playing && current != null && reading == current && Actor!=null && !Actor.HasBeenDestroyed) Actor.AddExitReason(ExitReason.Finished); });
         }
         private void StudyLoop(StateMachineClient client,LoopData loop)
         {
@@ -246,21 +326,19 @@ namespace Sims3.Gameplay.Objects.Arcana
                 if (readingStarted && !reading.Active) Actor.AddExitReason(ExitReason.Finished);
                 return;
             }
-            // Research progression is advanced by the explicit finite animation sequence.
         }
-        private void OnReadingSettled(StateMachineClient client,IEvent evt) { BeginReading(); }
+        private void OnReadingSettled(StateMachineClient client,IEvent evt) { if (client == mCurrentStateMachine && playing && !exited) BeginReading(); }
         private void BeginReading()
         {
             if (reading==null || readingStarted || !playing) return;
             readingStarted=true;
-            GrimoireDiagnostics.Log("journal opening");
-            // Opens the journal on the Grimoire page and pauses the game; the Sim and book freeze in the reading
-            // pose. Closing it (button or Escape) resumes the previous speed and ends the loop into Study Stop.
+
             JournalBootstrap.BeginGrimoireReading(reading);
         }
         private void ReleaseTransient()
         {
-            try { if(reading!=null){reading.Dispose();} }
+            GrimoireReadingSession old = reading; reading = null;
+            try { if(old!=null){old.Dispose();} }
             finally { if(research!=null){research.End();research=null;} }
         }
         public override void Cleanup()
@@ -268,11 +346,13 @@ namespace Sims3.Gameplay.Objects.Arcana
             try { ReleaseTransient(); }
             finally
             {
-                try { if(playing && Target!=null){Target.StopBook();playing=false;} }
-                finally {base.Cleanup();}
+                bool wasPlaying = playing; playing = false;
+                try { if(wasPlaying && Target!=null) Target.StopBook(); }
+                finally { base.Cleanup(); }
             }
         }
     }
+
     public sealed class ExamineGrimoire : GrimoireInteraction
     {
         protected override int Mode { get { return 0; } }
@@ -289,6 +369,7 @@ namespace Sims3.Gameplay.Objects.Arcana
             }
         }
     }
+
     public sealed class ClaimGrimoire : GrimoireInteraction
     {
         protected override int Mode { get { return 1; } }
@@ -306,6 +387,22 @@ namespace Sims3.Gameplay.Objects.Arcana
             }
         }
     }
+
+    public sealed class UnclaimGrimoire : ImmediateInteraction<Sim,GrandioseGrimoire>
+    {
+        public static readonly InteractionDefinition Singleton = new Definition();
+        protected override bool Run() { return Target != null && Target.Unclaim(Actor); }
+        public sealed class Definition : ImmediateInteractionDefinition<Sim,GrandioseGrimoire,UnclaimGrimoire>, IHasTraitIcon, IHasMenuPathIcon
+        {
+            public ResourceKey GetTraitIcon(Sim actor, GameObject target) { return OccultActionIcons.For(actor); }
+            public ResourceKey GetPathIcon(Sim actor, GameObject target) { return OccultActionIcons.For(actor); }
+            protected override string GetInteractionName(Sim actor, GrandioseGrimoire target, InteractionObjectPair pair)
+            { return JournalText.Get("Arcana.Grimoire.Unclaim"); }
+            protected override bool Test(Sim actor, GrandioseGrimoire target, bool autonomous, ref GreyedOutTooltipCallback tooltip)
+            { return !autonomous && target != null && target.CanUnclaim(actor); }
+        }
+    }
+
     public sealed class OpenOwnedGrimoire : GrimoireInteraction
     {
         protected override int Mode { get { return 2; } }
@@ -323,6 +420,7 @@ namespace Sims3.Gameplay.Objects.Arcana
             }
         }
     }
+
     public sealed class StudyOwnedGrimoire : GrimoireInteraction
     {
         protected override int Mode { get { return 3; } }
@@ -341,6 +439,7 @@ namespace Sims3.Gameplay.Objects.Arcana
             }
         }
     }
+
     public sealed class ResearchOwnedGrimoire : GrimoireInteraction
     {
         protected override int Mode { get { return 4; } }
@@ -354,7 +453,8 @@ namespace Sims3.Gameplay.Objects.Arcana
             {
                 if(autonomous || !GrandioseGrimoire.Available(actor,target)) return false;
                 if(!target.CanUse(actor))return false;
-                if(!EnchantmentKnowledge.CanResearch(actor)){tooltip=delegate{return JournalText.Get("Arcana.Grimoire.TinkerRequired");};return false;}
+                if(!EnchantmentKnowledge.IsFairy(actor))return false;
+                if(!EnchantmentKnowledge.CanResearch(actor)){tooltip=null;return false;}
                 if(!SpellResearchSession.HasEligible(actor,true)){tooltip=delegate{return JournalText.Get("Arcana.EnchantmentResearch.NoEligible");};return false;}
                 return true;
             }
@@ -362,46 +462,93 @@ namespace Sims3.Gameplay.Objects.Arcana
     }
 }
 
-namespace SupernaturalExpanded.Journal {
-    using global::System;
-    using global::Sims3.Gameplay.Actors;
-    using global::Sims3.Gameplay.Autonomy;
-
-internal sealed class GrimoireReadingSession : IDisposable {
-internal readonly Sim Actor;
-internal JournalWindow Window;
-internal bool Pending=true,Cancelled,ClosedByMenu;
-internal JournalAction Closed;
-internal GrimoireReadingSession(Sim actor){Actor=actor;}
-internal bool Active {get{return !Cancelled && (Pending || (Window!=null && Window.IsOpen && Window.CurrentActor==Actor));}}
-// Close button or Escape: notifies the interaction, which ends its loop on the next tick and requests Exit
-// (through Study Stop); the stop pair still plays because Exit is requested after the exit reason.
-internal void OnClosed(){if(Cancelled)return;Cancelled=true;ClosedByMenu=true;JournalAction closed=Closed;Closed=null;if(closed!=null)closed();}
-public void Dispose(){Closed=null;Cancelled=true;Pending=false;JournalWindow close=Window;Window=null;if(close!=null){close.ReadingClosed-=OnClosed;JournalBootstrap.Close(close);}}
-}}
-
-namespace SupernaturalExpanded.Journal
+namespace Arcana
 {
     using global::System;
     using global::System.Collections.Generic;
     using global::Sims3.Gameplay;
-    using global::Sims3.Gameplay.Actors;
     using global::Sims3.Gameplay.Abstracts;
+    using global::Sims3.Gameplay.Actors;
+    using global::Sims3.Gameplay.Autonomy;
+    using global::Sims3.Gameplay.CAS;
     using global::Sims3.Gameplay.EventSystem;
-    using global::Sims3.UI.Hud;
+    using global::Sims3.Gameplay.Interactions;
+    using global::Sims3.Gameplay.Objects.Alchemy;
     using global::Sims3.Gameplay.Objects.Arcana;
     using global::Sims3.SimIFace;
+    using global::Sims3.UI.Hud;
+
+    public sealed class OpenGrimoire : StudySpells
+    {
+        public new static readonly InteractionDefinition Singleton = new Definition();
+        protected override bool OpensGrimoire { get { return true; } }
+        public new sealed class Definition : InteractionDefinition<Sim, AlchemyStation, OpenGrimoire>, IHasTraitIcon, IHasMenuPathIcon
+        {
+            protected override string GetInteractionName(Sim actor, AlchemyStation target, InteractionObjectPair pair)
+            { return JournalText.Get("Arcana.Grimoire.Open"); }
+            public ResourceKey GetTraitIcon(Sim actor, GameObject target) { return OccultActionIcons.For(actor); }
+            public ResourceKey GetPathIcon(Sim actor, GameObject target) { return OccultActionIcons.For(actor); }
+            protected override bool Test(Sim actor, AlchemyStation target, bool autonomous, ref GreyedOutTooltipCallback tooltip)
+            { return !autonomous && target != null && !target.HasBeenDestroyed && MagicCasters.IsCaster(actor); }
+        }
+    }
+
+    internal sealed class GrimoireReadingSession : IDisposable
+    {
+        internal readonly Sim Actor;
+        internal JournalWindow Window;
+        internal bool Pending = true, Cancelled, ClosedByMenu;
+        internal JournalAction Closed;
+        internal GrimoireReadingSession(Sim actor)
+        {
+            Actor = actor;
+        }
+
+        internal bool Active
+        {
+            get
+            {
+                return !Cancelled && (Pending || (Window != null && Window.IsOpen && Window.CurrentActor == Actor));
+            }
+        }
+
+        internal void OnClosed()
+        {
+            if (Cancelled)
+                return;
+            Cancelled = true;
+            ClosedByMenu = true;
+            JournalAction closed = Closed;
+            Closed = null;
+            if (closed != null)
+                closed();
+        }
+
+        public void Dispose()
+        {
+            Closed = null;
+            Cancelled = true;
+            Pending = false;
+            JournalWindow close = Window;
+            Window = null;
+            if (close != null)
+            {
+                close.ReadingClosed -= OnClosed;
+                JournalBootstrap.Close(close);
+            }
+        }
+    }
 
     internal static class GrimoireSupply
     {
-        private const string GrantedKey = "grimoire.conversion.granted";
+        internal const string GrantedKey = "grimoire.conversion.granted";
         private static readonly Dictionary<ulong, bool> pending = new Dictionary<ulong, bool>();
         private static readonly Dictionary<ulong, uint> additions = new Dictionary<ulong, uint>();
 
-        internal static ListenerAction ObserveOccultAddition(Event e)
+        internal static ListenerAction ObserveOccultAddition(Event args)
         {
-            BeAnOccultEvent added = e as BeAnOccultEvent;
-            Sim actor = e.Actor as Sim;
+            BeAnOccultEvent added = args as BeAnOccultEvent;
+            Sim actor = args.Actor as Sim;
             if (added != null && actor != null && actor.SimDescription != null)
                 additions[actor.SimDescription.SimDescriptionId] = added.OccultType;
             return ListenerAction.Keep;
@@ -419,71 +566,139 @@ namespace SupernaturalExpanded.Journal
 
         internal static void Clear() { additions.Clear(); pending.Clear(); }
 
-        // Private OBJD already packaged by grimoire_object.py; create through the
-        // native factory so the model, components and startup callbacks initialize.
+        private const string Ineligible = "";
+
+        // Selection follows inventory import; earlier setup can have its newly granted books replaced.
+        internal static Household StartingHousehold()
+        {
+            Sim next = GameStates.sNextSimToSelect;
+            return next != null && !next.HasBeenDestroyed ? next.Household : Household.ActiveHousehold;
+        }
+
+        internal static void ReconcileStartingBooks(Household household)
+        {
+            if (household == null || GameStates.IsOnVacation || GameStates.IsStartingVacation) return;
+            foreach (SimDescription description in new List<SimDescription>(household.AllSimDescriptions))
+            {
+                if (description == null) continue;
+                try { GrantForCas(description.CreatedSim, household); }
+                catch (ResetException) { throw; }
+                catch (Exception error) { JournalBootstrap.ReportOnce("Supplying CAS starting grimoire", error); }
+            }
+        }
+
+        // CAS imports occult traits before restoring the occult type.
+        internal static bool HasStartingCasterIdentity(Sim actor)
+        {
+            if (actor == null || actor.SimDescription == null || actor.OccultManager == null) return false;
+            return MagicCasters.IsCaster(actor)
+                || (actor.SimDescription.TraitManager != null
+                    && (actor.OccultManager.HasOccultTrait(OccultTypes.Witch)
+                        || actor.OccultManager.HasOccultTrait(OccultTypes.Fairy)
+                        || actor.OccultManager.HasOccultTrait(OccultTypes.Genie)));
+        }
+
+        internal static string GrantForCas(Sim actor, Household household)
+        {
+            if (actor == null || actor.HasBeenDestroyed || actor.SimDescription == null
+                || actor.SimDescription.CreatedSim != actor || !actor.SimDescription.WasCasCreated
+                || !HasStartingCasterIdentity(actor)) return Ineligible;
+            if (household == null || actor.SimDescription.Household != household
+                || GameStates.IsOnVacation || GameStates.IsStartingVacation) return Ineligible;
+            if (GameStates.TravelerIds != null && GameStates.TravelerIds.Contains(actor.SimDescription.SimDescriptionId)) return Ineligible;
+            return Supply(actor, true);
+        }
+
+        private static bool OwnsInInventory(Sim actor, Inventory inventory)
+        {
+            if (inventory == null) return false;
+            foreach (GrandioseGrimoire owned in inventory.FindAll<GrandioseGrimoire>(false))
+                if (owned != null && !owned.HasBeenDestroyed && owned.Owns(actor)) return true;
+            return false;
+        }
+
+        private static bool AlreadyOwnsBook(Sim actor)
+        {
+            if (OwnsInInventory(actor, actor.Inventory)) return true;
+            foreach (GrandioseGrimoire owned in Sims3.Gameplay.Queries.GetObjects<GrandioseGrimoire>())
+                if (owned != null && !owned.HasBeenDestroyed && owned.Owns(actor)) return true;
+
+            Household household = actor.SimDescription.Household;
+            if (household != null)
+            {
+                if (household.SharedFamilyInventory != null && OwnsInInventory(actor, household.SharedFamilyInventory.Inventory)) return true;
+                foreach (SimDescription member in household.AllSimDescriptions)
+                    if (member != null && member.CreatedSim != null && member.CreatedSim != actor
+                        && OwnsInInventory(actor, member.CreatedSim.Inventory)) return true;
+            }
+            return false;
+        }
+
+        // Use the packaged object's native factory so its model and components initialize.
         private static readonly ResourceKey BookKey = new ResourceKey(0x1683C1D7DC4204AEUL, 0x319E4F1D, 0x70000000);
 
         internal static bool GrantForConversion(Sim actor)
         {
-            if (actor == null || actor.HasBeenDestroyed || actor.SimDescription == null
-                || actor.Inventory == null || !MagicCasters.IsCaster(actor)) return false;
+            return Supply(actor, false) == null;
+        }
+
+        private static string Supply(Sim actor, bool starting)
+        {
+            if (actor == null || actor.HasBeenDestroyed || actor.SimDescription == null) return "no instantiated Sim";
+            if (actor.Inventory == null) return "no inventory";
+            if (!(starting ? HasStartingCasterIdentity(actor) : MagicCasters.IsCaster(actor))) return "not a caster";
             ulong id = actor.SimDescription.SimDescriptionId;
-            SpellKnowledgeSkill state = SpellKnowledge.Read(actor.SimDescription, true);
-            if (state == null || state.Value(GrantedKey) > 0f || pending.ContainsKey(id)) return false;
+
+            SpellKnowledgeSkill state = SpellKnowledge.Read(actor.SimDescription, false);
+
+            if (state != null && state.Value(GrantedKey) > 0f) return null;
+            if (pending.ContainsKey(id)) return "grant already in progress";
             pending[id] = true;
             GameObject created = null;
-            GrandioseGrimoire book = null;
             bool kept = false;
             try
             {
-                foreach (GrandioseGrimoire owned in actor.Inventory.FindAll<GrandioseGrimoire>(false))
-                    if (owned != null && !owned.HasBeenDestroyed && owned.Owns(actor))
+                if (!AlreadyOwnsBook(actor))
+                {
+                    created = GlobalFunctions.CreateObjectOutOfWorld(BookKey) as GameObject;
+                    GrandioseGrimoire book = created as GrandioseGrimoire;
+                    if (book == null) throw new InvalidOperationException("The private Grimoire factory did not initialize GrandioseGrimoire.");
+                    if (!book.Claim(actor, starting)) throw new InvalidOperationException("The new Grimoire could not be claimed by its recipient.");
+                    // Same native insertion helper as GrantMagicWand and other default objects.
+                    // It destroys the object on refusal, so do not destroy it a second time.
+                    if (!actor.TryAddObjectToInventory(book))
                     {
-                        state.SetValue(GrantedKey, 1f);
-                        return true;
+                        created = null;
+                        throw new InvalidOperationException("The recipient inventory refused the new Grimoire.");
                     }
-                created = GlobalFunctions.CreateObjectOutOfWorld(BookKey) as GameObject;
-                book = created as GrandioseGrimoire;
-                if (book == null) throw new InvalidOperationException("The private Grimoire factory did not initialize GrandioseGrimoire.");
-                if (!book.Claim(actor)) throw new InvalidOperationException("The new Grimoire could not be claimed by its recipient.");
-                if (!actor.Inventory.TryToAdd(book)) throw new InvalidOperationException("The recipient inventory refused the new Grimoire.");
-                kept = true;
-                state.SetValue(GrantedKey, 1f);
-                return true;
+                    kept = true;
+                }
             }
             catch (ResetException) { throw; }
-            catch (Exception error) { JournalBootstrap.ReportOnce("Supplying claimed conversion grimoire", error); return false; }
+            catch (Exception error)
+            {
+                JournalBootstrap.ReportOnce("Supplying claimed conversion grimoire", error);
+                return error.GetType().Name + ": " + error.Message;
+            }
             finally
             {
                 pending.Remove(id);
-                // Only a fresh, unretained factory object is disposed here.
+
                 if (!kept && created != null && !created.HasBeenDestroyed && !created.InInventory) created.Destroy();
             }
+            Record(actor.SimDescription);
+            return null;
         }
-    }
-}
 
-namespace SupernaturalExpanded.Journal
-{
-    using global::Sims3.Gameplay.Abstracts;
-    using global::Sims3.Gameplay.Actors;
-    using global::Sims3.Gameplay.Autonomy;
-    using global::Sims3.Gameplay.Interactions;
-    using global::Sims3.Gameplay.Objects.Alchemy;
-    using global::Sims3.SimIFace;
-
-    public sealed class OpenGrimoire : StudySpells
-    {
-        public new static readonly InteractionDefinition Singleton = new Definition();
-        protected override bool OpensGrimoire { get { return true; } }
-        public new sealed class Definition : InteractionDefinition<Sim, AlchemyStation, OpenGrimoire>, IHasTraitIcon, IHasMenuPathIcon
+        private static void Record(SimDescription description)
         {
-            protected override string GetInteractionName(Sim actor, AlchemyStation target, InteractionObjectPair pair)
-            { return JournalText.Get("Arcana.Grimoire.Open"); }
-            public ResourceKey GetTraitIcon(Sim actor, GameObject target) { return OccultActionIcons.For(actor); }
-            public ResourceKey GetPathIcon(Sim actor, GameObject target) { return OccultActionIcons.For(actor); }
-            protected override bool Test(Sim actor, AlchemyStation target, bool autonomous, ref GreyedOutTooltipCallback tooltip)
-            { return !autonomous && target != null && !target.HasBeenDestroyed && MagicCasters.IsCaster(actor); }
+            try
+            {
+                SpellKnowledgeSkill state = SpellKnowledge.Read(description, true);
+                if (state != null) state.SetValue(GrantedKey, 1f);
+            }
+            catch (ResetException) { throw; }
+            catch (Exception error) { JournalBootstrap.ReportOnce("Recording a supplied Grimoire", error); }
         }
     }
 }

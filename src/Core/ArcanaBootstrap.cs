@@ -1,18 +1,18 @@
-using System;
-using System.Collections.Generic;
-using System.Reflection;
 using Sims3.SimIFace;
-using Sims3.UI.Hud;
-using Sims3.UI;
+using System.Reflection;
 
 [assembly: Tunable]
 [assembly: PersistableStatic]
 [assembly: AssemblyVersion("0.9.0.0")]
-[assembly: AssemblyFileVersion("0.9.10.9")]
+[assembly: AssemblyFileVersion("0.9.11.4")]
 
-namespace SupernaturalExpanded.Journal
+namespace Arcana
 {
-    public static class JournalBootstrap
+    using global::System;
+    using global::System.Collections.Generic;
+    using global::Sims3.UI.Hud;
+
+    public static partial class JournalBootstrap
     {
         [Tunable]
         public static bool kInstantiator = false;
@@ -31,11 +31,15 @@ namespace SupernaturalExpanded.Journal
         private static OccultMeter meter;
         private static JournalWindow window;
         private static bool worldReady;
+        internal static bool IsWorldReady { get { return worldReady; } }
         private static int generation;
+        [Persistable(false)] private static string loadedWorld;
+        [Persistable(false)] private static bool loadPending;
         private static readonly Dictionary<string, bool> reportedOperations = new Dictionary<string, bool>();
 
         static JournalBootstrap()
         {
+            DeathManagement.Install();
             AccuracySources.Register(OccultTypes.Witch, CasterAttributes.ReadAccuracy);
             AttributeSources.Register(OccultTypes.Witch, JournalText.Get("Arcana.Journal.Overview.Attributes.PowerRegeneration"),
                 CasterAttributes.ReadRegeneration);
@@ -57,6 +61,9 @@ namespace SupernaturalExpanded.Journal
 
         private static void OnWorldStarting(object sender, EventArgs args)
         {
+            loadPending = true;
+            WorldStateOwnership.Suspend();
+            EnchantedGrove.ForgetAll();
             OnWorldExiting(sender, args);
             reportedOperations.Clear();
             foreach (PerkProgressSource source in PerkProgressSource.All) source.ResetThresholds();
@@ -72,19 +79,33 @@ namespace SupernaturalExpanded.Journal
             }
             catch (Exception error)
             {
-                ReportOnce("Preparing Spell Knowledge and Witch recovery", error);
+                Report("Preparing Spell Knowledge and Witch recovery", error);
             }
         }
 
         private static void OnWorldLoaded(object sender, EventArgs args)
         {
+            string currentWorld = World.GetWorldFileName();
+            bool transitioning = loadPending || (loadedWorld != null && !string.Equals(loadedWorld, currentWorld, StringComparison.OrdinalIgnoreCase));
+            WorldStateOwnership.Suspend();
+            if (transitioning) EnchantedGrove.ForgetAll();
             OnWorldExiting(sender, args);
+            // A restored collection has a different managed identity from the previous
+            // world's live collection. A missing static field may retain that identity.
+            ReconcileWorldState(transitioning);
+            loadedWorld = currentWorld;
+            loadPending = false;
             worldReady = true;
-            EnchantTrace.OnWorldLoaded();
+            DeathManagement.Start();
+            if (GameUtils.IsInstalled(ProductVersion.EP7))
+            {
+                try { PerkLedger.StartWorld(); }
+                catch (ResetException) { throw; }
+                catch (Exception error) { Report("Preparing travelling perk ledgers", error); }
+            }
+            FairyHooks.HideObsoleteFairyReward();
+            RunLater(FairyHooks.HideObsoleteFairyReward);
             ArcanaCheats.Start();
-            try { EnchantmentHoverTips.Start(); }
-            catch (ResetException) { EnchantmentHoverTips.Stop(); throw; }
-            catch (Exception error) { EnchantmentHoverTips.Stop(); ReportOnce("Starting enchantment hover text", error); }
             try { ArcanaSettingsAccess.Start(); }
             catch (ResetException) { ArcanaSettingsAccess.Stop(); throw; }
             catch (Exception error) { ArcanaSettingsAccess.Stop(); Report("Starting Arcana settings", error); }
@@ -96,7 +117,6 @@ namespace SupernaturalExpanded.Journal
             entry = new SimologyEntry();
             entry.Refresh();
             meter = new OccultMeter();
-            meter.Refresh();
             try
             {
                 MagicLifecycle.Start();
@@ -110,26 +130,20 @@ namespace SupernaturalExpanded.Journal
                 MagicLifecycle.Stop();
                 Report("Starting Witch gameplay", error);
             }
-            try
-            {
-                SpellStudyStations.Start();
-            }
-            catch (ResetException)
-            {
-                throw;
-            }
-            catch (Exception error)
-            {
-                SpellStudyStations.Stop();
-                Report("Adding Study Spells to stations", error);
-            }
+            meter.RefreshNow();
+            meter.Refresh();
         }
 
         private static void OnWorldQuit(object sender, EventArgs args)
         {
+            WorldStateOwnership.Suspend();
+            EnchantedGrove.ForgetAll();
             try { OnWorldExiting(sender, args); }
             finally
             {
+                WorldStateOwnership.Clear();
+                loadedWorld = null;
+                loadPending = false;
                 ArcanaSettingsStore.ClearAfterQuit();
                 StatusReaders.ClearIcons();
                 MagicCasters.GeneratedHands = null;
@@ -141,6 +155,8 @@ namespace SupernaturalExpanded.Journal
                 FairyProgressStore.sRecords = null;
                 FairyEnchantments.Clear();
                 EnchantmentEffects.ClearSaved();
+                EnchantmentNative.ClearSaved();
+                SupernaturalVisitors.ClearSaved();
                 EnchantmentRuntime.Clear();
                 FairyMenu.Clear();
                 FairyTuning.Clear();
@@ -149,24 +165,46 @@ namespace SupernaturalExpanded.Journal
                 WishRepossession.ResetSaved();
                 SpellKnowledgeGates.Restore();
                 SpellKnowledgeRegistration.Restore();
-                WishDeath.Restore();
                 GenieWishMenu.Restore();
+                DeathManagement.ClearSaved();
             }
+        }
+
+        private static void ReconcileWorldState(bool transitioning)
+        {
+            MagicCasters.ReconcileWorld(transitioning);
+            WorldStateOwnership.Reconcile("witchPerks", ref WitchProgressStore.sRecords, transitioning);
+            WorldStateOwnership.Reconcile("geniePerks", ref GenieProgressStore.sRecords, transitioning);
+            WorldStateOwnership.Reconcile("fairyPerks", ref FairyProgressStore.sRecords, transitioning);
+            FairyEnchantments.ReconcileWorld(transitioning);
+            EnchantmentEffects.ReconcileWorld(transitioning);
+            EnchantmentNative.ReconcileWorld(transitioning);
+            SupernaturalVisitors.ReconcileWorld(transitioning);
+            GeniePerks.ReconcileWorld(transitioning);
+            RisingTide.ReconcileWorld(transitioning);
+            HeartsDesireLedger.ReconcileWorld(transitioning);
+            WorldStateOwnership.Reconcile("rain", ref GenieRain.sRain, transitioning);
+            WorldStateOwnership.Reconcile("lamp", ref WishLamp.sHandoffs, transitioning);
+            WorldStateOwnership.Reconcile("repo", ref WishRepossession.sRequests, transitioning);
+            WorldStateOwnership.Reconcile("settings", ref ArcanaSettingsStore.sValues, transitioning);
+            DeathManagement.ReconcileWorld(transitioning);
+            WorldStateOwnership.Activate();
         }
 
         private static void OnWorldExiting(object sender, EventArgs args)
         {
             worldReady = false;
+            PerkLedger.WorldReady = false;
             generation++;
+            DeathManagement.Stop();
             ArcanaSettingsAccess.Stop();
             ArcanaCheats.Stop();
-            EnchantmentHoverTips.Stop();
+            SupernaturalVisitors.Suspend();
             OccultPieMenu.Stop();
             LampRetreat.ReleaseAll();
             WishAging.Clear();
             WishState.Stop();
             MagicLifecycle.Stop();
-            SpellStudyStations.Stop();
             UiAnimationClock.Shutdown();
             Close(window);
             if (meter != null)
@@ -190,33 +228,6 @@ namespace SupernaturalExpanded.Journal
             }
         }
 
-        internal static void RefreshMeter()
-        {
-            if (meter != null)
-            {
-                meter.Refresh();
-            }
-        }
-
-        internal static void RefreshPerkPoints()
-        {
-            if (entry != null)
-            {
-                entry.RefreshPoints();
-            }
-        }
-
-        internal static int ReservedPerkPoints(ulong simDescriptionId)
-        {
-            return window == null ? 0 : window.ReservedPerkPoints(simDescriptionId);
-        }
-
-        internal static bool TryButtonCenter(out Vector2 center)
-        {
-            center = new Vector2(0f, 0f);
-            return entry != null && entry.TryButtonCenter(out center);
-        }
-
         internal static void RunLater(Sims3.UI.Function action)
         {
             if (!worldReady)
@@ -228,128 +239,44 @@ namespace SupernaturalExpanded.Journal
             {
                 if (worldReady && token == generation)
                 {
-                    action();
+                    try { action(); }
+                    catch (ResetException) { throw; }
+                    catch (Exception error)
+                    {
+                        if (!ArcanaEvents.On) return;
+                        MethodInfo method = action.Method;
+                        string owner = method.DeclaringType == null ? "unknown" : method.DeclaringType.FullName;
+                        ReportOnce("Deferred callback: " + owner + "." + method.Name, error);
+                    }
                 }
             }));
         }
 
-        internal static void OpenJournal()
+        internal static void TryRun(string operation, Sims3.UI.Function action)
         {
-            RunLater(Open);
+            try { action(); }
+            catch (ResetException) { throw; }
+            catch (Exception error) { ReportOnce(operation, error); }
         }
 
-        internal static void OpenGrimoire(Sims3.Gameplay.Actors.Sim actor)
-        {
-            RunLater(delegate
-            {
-                if (MagicCasters.IsCaster(actor)) OpenAt(JournalPages.Grimoire, actor);
-            });
-        }
-
-        internal static void BeginGrimoireReading(GrimoireReadingSession session)
-        {
-            RunLater(delegate
-            {
-                try
-                {
-                    if (!session.Cancelled && MagicCasters.IsCaster(session.Actor) && (window==null || !window.IsOpen))
-                    {
-                        OpenAt(JournalPages.Grimoire,session.Actor,true);
-                        if (window!=null && window.IsOpen && window.CurrentActor==session.Actor)
-                        { session.Window=window; window.ReadingClosed+=session.OnClosed; }
-                    }
-                }
-                finally { session.Pending=false; }
-            });
-        }
-        private static void Open() { OpenAt(JournalPages.Overview, null); }
-
-        private static void OpenAt(int initialPage, Sims3.Gameplay.Actors.Sim expectedActor)
-        { OpenAt(initialPage,expectedActor,false); }
-        private static void OpenAt(int initialPage, Sims3.Gameplay.Actors.Sim expectedActor,bool liveReading)
-        {
-            if (!worldReady)
-            {
-                return;
-            }
-
-            JournalWindow candidate = null;
-            try
-            {
-                IResponder responder = Responder.Instance;
-                IHudModel model = responder == null ? null : responder.HudModel;
-                SimIdentity selected = SimIdentity.Read(model);
-                if (selected == null || (expectedActor != null && selected.Id != expectedActor.ObjectId))
-                {
-                    return;
-                }
-
-                if (window != null && window.IsOpen)
-                {
-                    if (initialPage == JournalPages.Grimoire) window.NavigateToGrimoire();
-                    window.Focus();
-                    return;
-                }
-                if (UIManager.IsModal())
-                {
-                    return;
-                }
-
-                Close(window);
-                candidate = new JournalWindow(model);
-                candidate.LiveReading=liveReading;
-                window = candidate;
-                candidate.Open(selected, initialPage);
-                RefreshPerkPoints();
-            }
-            catch (ResetException)
-            {
-                Close(candidate);
-                throw;
-            }
-            catch (Exception error)
-            {
-                Report("Opening Supernatural Journal", error);
-                Close(candidate);
-            }
-        }
-
-        internal static void Close(JournalWindow closing)
-        {
-            if (closing == null || window != closing)
-            {
-                return;
-            }
-
-            window = null;
-            try
-            {
-                closing.Dispose();
-                RefreshPerkPoints();
-            }
-            catch (Exception error)
-            {
-                Report("Closing Supernatural Journal", error);
-            }
-        }
-
+        // Routine failures go only to an active recorder.
         internal static void ReportOnce(string operation, Exception error)
         {
-            if (reportedOperations.ContainsKey(operation))
-            {
-                return;
-            }
+            if (!ArcanaEvents.On || reportedOperations.ContainsKey(operation)) return;
             reportedOperations[operation] = true;
-            Report(operation, error);
+            ArcanaEvents.Write("error", "report", 0L, "operation", operation, "error", error.GetType().Name, "message", error.Message);
         }
 
         internal static void Report(string operation, Exception error)
         {
+            if (reportedOperations.ContainsKey(operation)) return;
+            if (ArcanaEvents.On) ReportOnce(operation, error);
+            else reportedOperations[operation] = true;
             WriteLog("<Operation>" + Escape(operation) + "</Operation><Exception>"
                 + Escape(error.ToString()) + "</Exception>");
         }
 
-        internal static bool WriteLog(string payload)
+        private static bool WriteLog(string payload)
         {
             try
             {

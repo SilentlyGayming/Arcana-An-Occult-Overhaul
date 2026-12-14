@@ -1,4 +1,4 @@
-namespace SupernaturalExpanded.Journal
+namespace Arcana
 {
     using global::System;
     using global::System.Collections.Generic;
@@ -723,13 +723,6 @@ namespace SupernaturalExpanded.Journal
             return JournalText.Format("Arcana.Journal.Perks.Conflict.Caption", names);
         }
     }
-}
-
-namespace SupernaturalExpanded.Journal
-{
-    using global::System;
-    using global::Sims3.SimIFace;
-    using global::Sims3.UI;
 
     internal struct TooltipModifier
     {
@@ -906,8 +899,7 @@ namespace SupernaturalExpanded.Journal
                     }
                     previousValueIndent = -1f;
                     string caption = modifiers[i].Text;
-                    // A continuation can share the actual value column of the preceding row.
-                    // Use two native labels on that row, so both values start at the same X.
+
                     int valueStart = caption.IndexOf('+');
                     if (i + 1 < modifiers.Length && modifiers[i + 1].AlignWithPreviousValue && valueStart > 0)
                     {

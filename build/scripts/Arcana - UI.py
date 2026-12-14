@@ -7,7 +7,7 @@ import math
 import re
 import xml.etree.ElementTree as ET
 from arcana_resources import file_text
-from arcana_resources import ROOT as PROJECT, TREES, PAGES, WITCH, FAIRY, icons
+from arcana_resources import ROOT as PROJECT, PAGES, icons
 
 # Action menu icons
 ASSET_ROOT = Path(__file__).resolve().parents[2]
@@ -36,6 +36,15 @@ def action_resources():
         if position != len(data) or len(zlib.decompress(compressed)) != SIZE * (1 + SIZE * 4):
             raise ValueError('Action icon pixel data invalid: ' + species)
         result.append((action_key(species), data))
+    # Intentional EA FairyHiddenTrait icon overrides, verified in EP7 FullBuild_p15.
+    # Keep custom keys as well, for Arcana's explicit menu/queue icons.
+    fairy_menu = ASSET_ROOT / 'assets/UI/Icons/Occult/Fairy/Menu/FairyMenu.png'
+    fairy_large = ASSET_ROOT / 'assets/UI/Icons/Occult/Fairy/Lifestate/FairyLifestate.png'
+    for name, path in (('trait_Fairy_s', fairy_menu), ('trait_Fairy', fairy_large)):
+        data = path.read_bytes()
+        if not data.startswith(b'\x89PNG\r\n\x1a\n'):
+            raise ValueError('Invalid Fairy trait replacement: ' + str(path))
+        result.append((Key(0x2F7D0004, 0x70000000, fnv64(name)), data))
     return result
 
 
@@ -48,7 +57,7 @@ OCCULT_ICONS = ASSET_ROOT / 'assets' / 'UI' / 'Icons' / 'Occult'
 HUD_FILES = {name: ('Vampire.png' if name == 'Vampire' else name + 'HUD.png') for name in NAMES}
 PALETTE = (
     ('Witch',    0xFF4D63D3),
-    ('Fairy',    0xFF1ED561),
+    ('Fairy',    0xFF25D7A6),
     ('Vampire',  0xFF6629C6),
     ('Werewolf', 0xFFEC2233),
     ('Genie',    0xFFF9AD00),
@@ -207,7 +216,7 @@ def source():
         'using Sims3.SimIFace;',
         'using Sims3.UI.Hud;',
         '',
-        'namespace SupernaturalExpanded.Journal',
+        'namespace Arcana',
         '{',
         '    internal static class OccultAssetData',
         '    {',
@@ -535,6 +544,32 @@ def grimoire_resources():
         if not data.startswith(PNG_SIGNATURE):
             raise ValueError("Grimoire category artwork must be a PNG: " + str(source))
         result.append((grimoire_icon_instance(category), data))
+    return result
+
+
+def clown_icons():
+    result = []
+    for name in ('ClownObject', 'ClownNearby'):
+        data = (ASSET_ROOT / 'assets/UI/Icons/Enchantments' / (name + '.png')).read_bytes()
+        if data[:8] != b'\x89PNG\r\n\x1a\n' or struct.unpack_from('>IIBB', data, 16) != (40, 40, 8, 6):
+            raise ValueError('Expected a 40px RGBA Clown icon: ' + name)
+        result.append((Key(0x2F7D0004, 0, fnv64('Arcana.Moodlet.' + name)), data))
+    if result[0][1] == result[1][1]:
+        raise ValueError('Duplicate Clown artwork')
+    return result
+
+
+def enchantment_moodlet_icons():
+    result = []
+    for name in ('EnchantedDaywalker', 'EnchantedGhostGlamour', 'EnchantedMoonbound', 'EnchantedBane',
+                 'EnchantedHomeward', 'EnchantedTidebound', 'EnchantedSecondChance', 'EnchantedHexProof', 'EnchantedVigor', 'EnchantedWard', 'EnchantedMisfortune'):
+        path = ASSET_ROOT / 'assets/UI/Icons/Enchantments' / (name + '.png')
+        if not path.is_file():
+            continue
+        data = path.read_bytes()
+        if data[:8] != PNG_SIGNATURE or struct.unpack_from('>IIBB', data, 16) != (40, 40, 8, 6):
+            raise ValueError('Expected a 40px RGBA moodlet icon: ' + name)
+        result.append((Key(IMAGE, 0, fnv64('Arcana.Moodlet.' + name)), data))
     return result
 
 
@@ -1088,41 +1123,6 @@ def milestone(identifier):
 
 def status_sparkle(identifier, image, shade):
     return window(identifier, image_drawable(image), flags="0x00002412", shade=shade)
-
-
-def glow_window(identifier, mask, scale, color, flags):
-    face = standard_drawable((), stretch="2", glow_mask=mask, glow_scale=scale)
-    face.find("prop[@name='GlowType']").set("value", "1")
-    face.find("prop[@name='GlowColor']").set("value", color)
-    return window(identifier, face, flags=flags)
-
-
-def add_effect(node, cls, class_id, values):
-    proc = ET.Element("object", cls=cls, clsid=class_id)
-    for name, identifier, kind, value in values:
-        prop(proc, name, identifier, kind, value)
-    procs = node.find("prop[@name='WinProcs']")
-    if procs is None:
-        procs = prop(node, "WinProcs", "0xeec1b00c", "object", count="0")
-    procs.set("count", str(int(procs.get("count")) + 1))
-    procs.append(proc)
-    return node
-
-
-def effect_timing(seconds, ease_out, loop, trigger=0):
-    return (
-        ("EffectGroupID", "0x4f2b000a", "uint32", 0),
-        ("Time", "0x4f2b0000", "float", seconds),
-        ("Delay", "0x4f2b0008", "float", 0),
-        ("EndDelay", "0x4f2b0009", "float", 0),
-        ("Trigger", "0x4f2b0001", "uint32", trigger),
-        ("InterpolationType", "0x4f2b0002", "uint32", 1),
-        ("Ease-In", "0x4f2b0003", "float", 0.5 if loop else 0),
-        ("Ease-Out", "0x4f2b0004", "float", ease_out),
-        ("Damping", "0x4f2b0005", "float", 0.1),
-        ("Autoloop", "0x4f2b0006", "bool", "True" if loop else "False"),
-        ("LoopType", "0x4f2b0007", "uint32", 0),
-    )
 
 
 def sparkler_overlay(page):

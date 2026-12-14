@@ -1,23 +1,23 @@
-using System;
-using System.Collections.Generic;
-using System.Reflection;
-using Sims3.Gameplay.ActorSystems;
-using Sims3.Gameplay.Actors;
-using Sims3.Gameplay.Autonomy;
-using Sims3.Gameplay.CAS;
-using Sims3.Gameplay.Core;
-using Sims3.Gameplay.EventSystem;
-using Sims3.Gameplay.Interactions;
-using Sims3.Gameplay.Interfaces;
-using Sims3.Gameplay.Objects.Environment;
-using Sims3.Gameplay.Seasons;
-using Sims3.Gameplay.Utilities;
-using Sims3.SimIFace.Enums;
-using Sims3.SimIFace;
-using Sims3.UI.Hud;
-
-namespace SupernaturalExpanded.Journal
+namespace Arcana
 {
+    using global::System;
+    using global::System.Collections.Generic;
+    using global::System.Reflection;
+    using global::Sims3.Gameplay.ActorSystems;
+    using global::Sims3.Gameplay.Actors;
+    using global::Sims3.Gameplay.Autonomy;
+    using global::Sims3.Gameplay.CAS;
+    using global::Sims3.Gameplay.Core;
+    using global::Sims3.Gameplay.EventSystem;
+    using global::Sims3.Gameplay.Interactions;
+    using global::Sims3.Gameplay.Interfaces;
+    using global::Sims3.Gameplay.Objects.Environment;
+    using global::Sims3.Gameplay.Seasons;
+    using global::Sims3.Gameplay.Utilities;
+    using global::Sims3.SimIFace;
+    using global::Sims3.SimIFace.Enums;
+    using global::Sims3.UI.Hud;
+
     [Persistable]
     internal sealed class FortuneRainState
     {
@@ -86,7 +86,7 @@ namespace SupernaturalExpanded.Journal
         internal static void Begin(WeatherStone stone, Sim genie)
         {
             End(false);
-            sRain = new FortuneRainState();
+            sRain = WorldStateOwnership.Own("rain", new FortuneRainState());
             sRain.StoneId = stone.ObjectId.Value;
             sRain.RequestedAt = SimClock.CurrentTicks;
             sRain.ExpiresAt = SimClock.CurrentTicks + SimClock.ConvertToTicks(WindowHours, TimeUnit.Hours);
@@ -114,9 +114,9 @@ namespace SupernaturalExpanded.Journal
                     "Arcana Fortune's Rain exposure", AlarmType.NeverPersisted, null);
         }
 
-        private static ListenerAction OnExposureChanged(Event e)
+        private static ListenerAction OnExposureChanged(Event args)
         {
-            Sim sim = e.Actor as Sim ?? e.TargetObject as Sim;
+            Sim sim = args.Actor as Sim ?? args.TargetObject as Sim;
             if (sim != null && Active) JournalBootstrap.RunLater(delegate { if (Active) RainLuck.Apply(sim); });
             return ListenerAction.Keep;
         }
@@ -128,9 +128,9 @@ namespace SupernaturalExpanded.Journal
             catch (Exception error) { JournalBootstrap.ReportOnce("Refreshing Fortune's Rain exposure", error); }
         }
 
-        private static ListenerAction OnStarted(Event e)
+        private static ListenerAction OnStarted(Event args)
         {
-            WeatherEvent weather = e as WeatherEvent;
+            WeatherEvent weather = args as WeatherEvent;
             if (sRain == null || weather == null) return ListenerAction.Keep;
             if (sRain.Pending && weather.Weather == Weather.Rain)
                 sRain.TryStart(true, false, SeasonsManager.CurrentWeatherStartTime.Ticks, SimClock.CurrentTicks);
@@ -143,9 +143,9 @@ namespace SupernaturalExpanded.Journal
             return ListenerAction.Keep;
         }
 
-        private static ListenerAction OnStopped(Event e)
+        private static ListenerAction OnStopped(Event args)
         {
-            WeatherEvent weather = e as WeatherEvent;
+            WeatherEvent weather = args as WeatherEvent;
             if (sRain != null && !sRain.Pending && weather != null && weather.Weather == Weather.Rain) End(true);
             return ListenerAction.Keep;
         }
@@ -278,7 +278,6 @@ namespace SupernaturalExpanded.Journal
             return success;
         }
 
-        // weather and reason are localization keys.
         internal static bool TryWeather(Sim actor, out WeatherStone.SummonWeatherType kind, out string weather)
         {
             kind = default(WeatherStone.SummonWeatherType);
